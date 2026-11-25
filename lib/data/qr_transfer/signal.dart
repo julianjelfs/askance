@@ -20,15 +20,19 @@ import 'mqtt_factory_io.dart'
 /// not what was said, and the photograph itself never touches it: that goes
 /// peer to peer once the handshake completes.
 class QrSignal {
-  QrSignal._(this._client, this._topic, this._key);
+  QrSignal._(this._client, this._topic, this._key, this.broker);
 
-  /// Tried in order; the first that connects carries the handshake. Both ends
-  /// walk the same list, so a broker being down only costs a retry, not the
-  /// transfer — as long as both parties can reach the *same* one.
+  /// Tried in order by the side that opens a room; the first that connects
+  /// carries the handshake. The ids travel in sketch links, so they stay
+  /// as they are for as long as old links might be about.
   static const _brokers = [
-    ('wss://broker.emqx.io/mqtt', 8084),
-    ('wss://broker.hivemq.com/mqtt', 8884),
+    (id: 'e', url: 'wss://broker.emqx.io/mqtt', port: 8084),
+    (id: 'h', url: 'wss://broker.hivemq.com/mqtt', port: 8884),
   ];
+
+  /// Which of the brokers this is connected to. The other end has to be
+  /// told: a message left on one is never seen on another.
+  final String broker;
 
   final MqttClient _client;
   final String _topic;
@@ -56,23 +60,40 @@ class QrSignal {
   ///
   /// The fragment, never the query: a browser does not send it to the
   /// server, so the key stays out of every request log and page count.
-  static String sketchLink(Uri base, String token, String keyB64) => Uri(
+  ///
+  /// [broker] is where the offer waits. The first broker goes unnamed, which
+  /// keeps the link in the shape a phone running an older build can read.
+  static String sketchLink(
+    Uri base,
+    String token,
+    String keyB64, {
+    String? broker,
+  }) => Uri(
     scheme: base.scheme,
     host: base.host,
     port: base.hasPort ? base.port : null,
     path: base.path.isEmpty ? '/' : base.path,
-    fragment: '$_sketchPrefix$token.$keyB64',
+    fragment: [
+      '$_sketchPrefix$token',
+      keyB64,
+      if (broker != null && broker != _brokers.first.id) broker,
+    ].join('.'),
   ).toString();
 
   static const _sketchPrefix = 'sketch=';
 
   /// The room in a link made by [sketchLink]; null for anything else.
-  static ({String token, String keyB64})? parseSketchLink(String text) {
+  static SketchRoom? parseSketchLink(String text) {
     final fragment = Uri.tryParse(text.trim())?.fragment ?? '';
     if (!fragment.startsWith(_sketchPrefix)) return null;
     final parts = fragment.substring(_sketchPrefix.length).split('.');
-    if (parts.length != 2 || parts.any((p) => p.isEmpty)) return null;
-    return (token: parts[0], keyB64: parts[1]);
+    if (parts.length < 2 || parts.length > 3) return null;
+    if (parts.any((p) => p.isEmpty)) return null;
+    return (
+      token: parts[0],
+      keyB64: parts[1],
+      broker: parts.length == 3 ? parts[2] : _brokers.first.id,
+    );
   }
 
   /// Parses a scanned QR payload; null if it is not ours.
@@ -82,19 +103,30 @@ class QrSignal {
     return (token: parts[1], keyB64: parts[2]);
   }
 
+  /// Opens a room on the first broker that answers, or joins one on
+  /// [broker] alone when the other end has said where it is. A second
+  /// broker is no fallback then: the offer is not there.
   static Future<QrSignal> connect({
     required String token,
     required String keyB64,
+    String? broker,
     void Function(String note)? onAttempt,
   }) async {
+    final named = _brokers.where((b) => b.id == broker).toList();
+    if (broker != null && named.isEmpty) {
+      throw StateError('Unknown signalling broker "$broker"');
+    }
     Object? lastError;
-    for (final (url, port) in _brokers) {
+    // The one named broker gets a second go, so a slow start on a phone's
+    // connection does not end the attempt.
+    for (final (:id, :url, :port)
+        in broker == null ? _brokers : named + named) {
       onAttempt?.call(
         url.replaceFirst(RegExp(r'^wss://'), '').split('/').first,
       );
       // Not 1 << 32: dart2js wraps shifts at 32 bits, making that 0.
-      final id = 'askance-${Random.secure().nextInt(0x7fffffff)}';
-      final client = createClient(url, port, id)
+      final clientId = 'askance-${Random.secure().nextInt(0x7fffffff)}';
+      final client = createClient(url, port, clientId)
         ..keepAlivePeriod = 30
         ..setProtocolV311();
       try {
@@ -105,7 +137,7 @@ class QrSignal {
           throw StateError('broker state ${status?.state}');
         }
         final key = SecretKey(base64Url.decode(base64.normalize(keyB64)));
-        final signal = QrSignal._(client, 'askance/qr/$token', key);
+        final signal = QrSignal._(client, 'askance/qr/$token', key, id);
         signal._listen();
         return signal;
       } catch (e) {
@@ -155,6 +187,7 @@ class QrSignal {
       'm': base64Encode(box.mac.bytes),
     });
     final builder = MqttClientPayloadBuilder()..addUTF8String(envelope);
+    if (_disposed) return;
     _client.publishMessage(
       _topic,
       MqttQos.atLeastOnce,
@@ -190,18 +223,54 @@ class QrSignal {
     return jsonDecode(utf8.decode(clear)) as Map<String, Object?>;
   }
 
+  /// Puts [offer] up for the side that scans the code, and sends it again
+  /// whenever that side arrives and asks. Cancel the result once answered.
+  ///
+  /// Retaining the offer is the quick way, and not one to rely on: a public
+  /// broker's store of retained messages fills up, and it then drops new
+  /// ones without a word while live messages still get through.
+  Future<StreamSubscription<void>> offer(Map<String, Object?> offer) async {
+    final message = {...offer, 'role': 'offer'};
+    await publish(message, retain: true);
+    return messages
+        .where((m) => m['role'] == 'hello')
+        .listen((_) => publish(message).ignore());
+  }
+
+  /// The offer the other side put up with [offer]: asks for it until it
+  /// comes, in case the broker did not keep it.
+  Future<Map<String, Object?>> requestOffer({
+    Duration timeout = const Duration(minutes: 2),
+  }) async {
+    final offer = waitFor('offer', timeout: timeout);
+    void ask() => publish({'role': 'hello'}).ignore();
+    ask();
+    final asking = Timer.periodic(const Duration(seconds: 3), (_) => ask());
+    try {
+      return await offer;
+    } finally {
+      asking.cancel();
+    }
+  }
+
   /// Waits for the first message with [role], e.g. the answer.
   Future<Map<String, Object?>> waitFor(
     String role, {
     Duration timeout = const Duration(minutes: 2),
   }) => messages.firstWhere((m) => m['role'] == role).timeout(timeout);
 
+  bool _disposed = false;
+
   void dispose() {
+    _disposed = true;
     _sub?.cancel();
     _messages.close();
     _client.disconnect();
   }
 }
+
+/// The room a sketch link leads to, and the broker its offer waits on.
+typedef SketchRoom = ({String token, String keyB64, String broker});
 
 Uint8List randomBytes(int n) {
   final rng = Random.secure();

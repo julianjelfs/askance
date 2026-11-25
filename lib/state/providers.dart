@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/qr_transfer/signal.dart';
 import '../data/study_repository.dart';
 import '../engine/engine.dart';
 import '../engine/sketch.dart';
@@ -40,8 +41,7 @@ final sketchLinkProvider = ChangeNotifierProvider<SketchLink>(
 
 /// The room in the link this page was opened with, when a phone opened a
 /// laptop's code to send it a sketch. Set once at launch.
-final launchSketchRoomProvider =
-    StateProvider<({String token, String keyB64})?>((ref) => null);
+final launchSketchRoomProvider = StateProvider<SketchRoom?>((ref) => null);
 
 /// Whether Aslant opened this page to hand over a picture. Set once at
 /// launch.

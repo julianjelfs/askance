@@ -20,7 +20,27 @@ void main() {
       expect(QrSignal.parseSketchLink(link), (
         token: room.token,
         keyB64: room.keyB64,
+        broker: 'e',
       ));
+    });
+
+    test('names the broker the offer waits on, so the phone joins the same '
+        'one, and leaves the first unnamed for phones on an older build', () {
+      final room = QrSignal.newRoom();
+      final first = QrSignal.sketchLink(
+        base,
+        room.token,
+        room.keyB64,
+        broker: 'e',
+      );
+      expect(Uri.parse(first).fragment, 'sketch=${room.token}.${room.keyB64}');
+      final fallback = QrSignal.sketchLink(
+        base,
+        room.token,
+        room.keyB64,
+        broker: 'h',
+      );
+      expect(QrSignal.parseSketchLink(fallback)?.broker, 'h');
     });
 
     test('is not mistaken for anything else', () {

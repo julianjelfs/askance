@@ -101,12 +101,13 @@ class SketchLink extends ChangeNotifier {
     );
     try {
       await host.open(
-        onRoomReady: (token, keyB64) {
+        onRoomReady: (token, keyB64, broker) {
           if (!current()) return;
           link = QrSignal.sketchLink(
             sketchLinkBase(page: kIsWeb ? Uri.base : null),
             token,
             keyB64,
+            broker: broker,
           );
           _set(SketchLinkStage.waiting);
         },

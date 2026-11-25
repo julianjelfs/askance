@@ -106,15 +106,16 @@ class QrSender {
 
     await pc.setLocalDescription(await pc.createOffer());
     final offer = await _gathered(pc);
-    await signal.publish({
-      'role': 'offer',
-      'sdp': offer.sdp,
-      'type': offer.type,
-    }, retain: true);
+    final offering = await signal.offer({'sdp': offer.sdp, 'type': offer.type});
     onQrReady(room.payload);
     onProgress('Waiting for the phone to scan…', null);
 
-    final answer = await signal.waitFor('answer');
+    final Map<String, Object?> answer;
+    try {
+      answer = await signal.waitFor('answer');
+    } finally {
+      await offering.cancel();
+    }
     await pc.setRemoteDescription(
       RTCSessionDescription(
         answer['sdp']! as String,
@@ -187,9 +188,7 @@ class QrReceiver {
     );
     _log('receiver: broker connected');
 
-    // The offer was published before the QR appeared, but grab the stream
-    // first in case the broker replays it late.
-    final offerFuture = signal.waitFor('offer');
+    final offerFuture = signal.requestOffer();
     final pc = _pc = await createPeerConnection(_iceConfig);
 
     final study = Completer<ReceivedStudy>();
@@ -319,7 +318,8 @@ class SketchHost {
   /// to find, then waits for it. Completes once the phone is connected;
   /// photographs arrive through [onPhoto] after that.
   Future<void> open({
-    required void Function(String token, String keyB64) onRoomReady,
+    required void Function(String token, String keyB64, String broker)
+    onRoomReady,
   }) async {
     final room = QrSignal.newRoom();
     final signal = _signal = await QrSignal.connect(
@@ -344,18 +344,19 @@ class SketchHost {
 
     await pc.setLocalDescription(await pc.createOffer());
     final offer = await _gathered(pc);
-    await signal.publish({
-      'role': 'offer',
-      'sdp': offer.sdp,
-      'type': offer.type,
-    }, retain: true);
-    onRoomReady(room.token, room.keyB64);
+    final offering = await signal.offer({'sdp': offer.sdp, 'type': offer.type});
+    onRoomReady(room.token, room.keyB64, signal.broker);
 
-    // Long enough to find the phone, unlock it and point it at the screen.
-    final answer = await signal.waitFor(
-      'answer',
-      timeout: const Duration(minutes: 10),
-    );
+    final Map<String, Object?> answer;
+    try {
+      // Long enough to find the phone, unlock it and point it at the screen.
+      answer = await signal.waitFor(
+        'answer',
+        timeout: const Duration(minutes: 10),
+      );
+    } finally {
+      await offering.cancel();
+    }
     await pc.setRemoteDescription(
       RTCSessionDescription(
         answer['sdp']! as String,
@@ -398,6 +399,19 @@ class SketchHost {
   }
 }
 
+/// How far the phone has got in joining the laptop's room. When joining
+/// fails, the step it stopped at says what went wrong.
+enum SketchJoinStage {
+  /// Reaching the broker the laptop left its offer on.
+  broker,
+
+  /// On the broker, waiting for it to hand over the offer.
+  offer,
+
+  /// Offer answered: the two devices are finding a path to each other.
+  direct,
+}
+
 /// The phone's side of sending a sketch: joins the room in the link it was
 /// opened with, then sends photographs one at a time.
 class SketchGuest {
@@ -412,12 +426,23 @@ class SketchGuest {
   Completer<void>? _ack;
   bool _disposed = false;
 
-  Future<void> join({required String token, required String keyB64}) async {
+  /// [onStage] hears of each step as it starts.
+  Future<void> join(
+    SketchRoom room, {
+    void Function(SketchJoinStage stage)? onStage,
+  }) async {
+    onStage?.call(SketchJoinStage.broker);
     final signal = _signal = await QrSignal.connect(
-      token: token,
-      keyB64: keyB64,
+      token: room.token,
+      keyB64: room.keyB64,
+      broker: room.broker,
     );
-    final offerFuture = signal.waitFor('offer');
+    onStage?.call(SketchJoinStage.offer);
+    // A laptop still showing this code answers within a few seconds, so a
+    // long wait means it is not: the code is spent or has been replaced.
+    final offerFuture = signal.requestOffer(
+      timeout: const Duration(seconds: 20),
+    );
     final pc = _pc = await createPeerConnection(_iceConfig);
     final channel = Completer<RTCDataChannel>();
     pc.onDataChannel = (dc) {
@@ -430,6 +455,7 @@ class SketchGuest {
     };
 
     final offer = await offerFuture;
+    onStage?.call(SketchJoinStage.direct);
     await pc.setRemoteDescription(
       RTCSessionDescription(offer['sdp']! as String, offer['type']! as String),
     );

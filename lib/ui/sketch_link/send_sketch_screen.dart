@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../data/qr_transfer/signal.dart';
 import '../../data/qr_transfer/transfer.dart';
 import '../../theme.dart';
 import '../pick_image.dart';
@@ -18,7 +19,7 @@ class SendSketchScreen extends StatefulWidget {
     required this.onLeave,
   });
 
-  final ({String token, String keyB64}) room;
+  final SketchRoom room;
 
   /// Into the app proper, leaving the laptop behind.
   final VoidCallback onLeave;
@@ -30,6 +31,9 @@ class SendSketchScreen extends StatefulWidget {
 class _SendSketchScreenState extends State<SendSketchScreen> {
   late SketchGuest _guest;
   _Stage _stage = _Stage.connecting;
+
+  /// How far joining has got, or where it stopped once [_stage] is failed.
+  SketchJoinStage _joining = SketchJoinStage.broker;
   double _fraction = 0;
   int _sent = 0;
   String? _problem;
@@ -50,12 +54,19 @@ class _SendSketchScreenState extends State<SendSketchScreen> {
       },
     );
     try {
-      await guest.join(token: widget.room.token, keyB64: widget.room.keyB64);
+      await guest.join(
+        widget.room,
+        onStage: (stage) {
+          if (mounted && identical(guest, _guest)) {
+            setState(() => _joining = stage);
+          }
+        },
+      );
       if (mounted && identical(guest, _guest)) {
         setState(() => _stage = _Stage.ready);
       }
     } catch (e) {
-      debugPrint('[askance-sketch] guest failed: $e');
+      debugPrint('[askance-sketch] guest failed at ${_joining.name}: $e');
       guest.dispose();
       if (mounted && identical(guest, _guest)) {
         setState(() => _stage = _Stage.failed);
@@ -106,7 +117,17 @@ class _SendSketchScreenState extends State<SendSketchScreen> {
     final (heading, body) = switch (_stage) {
       _Stage.connecting => (
         'Connecting to your laptop',
-        'Keep the code on the laptop showing for a moment.',
+        switch (_joining) {
+          SketchJoinStage.broker =>
+            'Reaching the service that introduces '
+                'the two devices.',
+          SketchJoinStage.offer =>
+            'Looking for your laptop. Keep its code '
+                'showing for a moment.',
+          SketchJoinStage.direct =>
+            'Found your laptop. Connecting the two '
+                'directly.',
+        },
       ),
       _Stage.ready when _sent == 0 => (
         'Photograph your sketch',
@@ -125,9 +146,19 @@ class _SendSketchScreenState extends State<SendSketchScreen> {
       ),
       _Stage.failed => (
         'Could not reach your laptop',
-        'The code may have expired, or the two devices cannot see each '
-            'other. Show a new code on the laptop and scan it again, with '
-            'both on the same Wi-Fi.',
+        switch (_joining) {
+          SketchJoinStage.broker =>
+            'This phone could not reach the service '
+                'that introduces the two devices. Check its connection, then '
+                'scan the code again.',
+          SketchJoinStage.offer =>
+            'That code has expired or been replaced. '
+                'Show a new code on the laptop and scan it.',
+          SketchJoinStage.direct =>
+            'The two devices found each other but '
+                'could not connect directly. Put both on the same Wi-Fi, turn '
+                'off any VPN, then show a new code on the laptop and scan it.',
+        },
       ),
     };
     final ready = _stage == _Stage.ready;
