@@ -284,6 +284,23 @@ void main() {
       expect(session.sketchImage!.height, 500);
     });
 
+    test('a pasted drawing is laid whole: no page is cut out of it, even '
+        'when one could be found', () async {
+      await keptStudy();
+      final session = container.read(sessionProvider);
+      final notifier = container.read(studiesProvider.notifier);
+
+      await notifier.addSketch(
+        session,
+        await _pagePng(const Size(300, 420)),
+        extension: 'png',
+        lookForPage: false,
+      );
+      expect(session.settings.sketch!.page, isNull);
+      expect(session.sketchImage!.width, 600);
+      expect(session.sketchImage!.height, 500);
+    });
+
     test('straightening again looks for the page afresh, so corners found '
         'wrongly before are put right', () async {
       await keptStudy();

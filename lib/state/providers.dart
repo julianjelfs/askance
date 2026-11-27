@@ -166,12 +166,14 @@ class StudiesNotifier extends AsyncNotifier<List<Study>> {
     CanvasSession session,
     Uint8List bytes, {
     String extension = 'jpg',
+    bool lookForPage = true,
   }) async {
     final studyId = session.studyId;
     final photo = await decodeSketch(bytes);
     // The photograph is stored as it came; only what is shown is squared
-    // up, so a page found wrongly can be undone.
-    final page = await findPage(photo);
+    // up, so a page found wrongly can be undone. A drawing made on a screen
+    // is already the whole page, square on.
+    final page = lookForPage ? await findPage(photo) : null;
     final image = page == null
         ? photo
         : await straightenPage(photo, page, maxSide: kSketchMaxSide);

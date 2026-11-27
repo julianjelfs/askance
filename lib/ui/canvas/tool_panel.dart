@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,7 @@ import '../../state/canvas_session.dart';
 import '../../state/providers.dart';
 import '../../state/sketch_link.dart';
 import '../../theme.dart';
+import '../paste/paste_image.dart';
 import '../pick_image.dart';
 import '../sketch_link/sketch_link_dialog.dart';
 import '../widgets/controls.dart';
@@ -878,6 +880,10 @@ class _SketchControlState extends ConsumerState<SketchControl> {
   bool _busy = false;
   bool _failed = false;
 
+  /// Why the last paste laid nothing down: no picture on the clipboard, or
+  /// the browser refused.
+  String? _pasteProblem;
+
   /// Whether the proportions are spelled out point by point, not only
   /// summed up in a line.
   bool _showReport = false;
@@ -889,15 +895,44 @@ class _SketchControlState extends ConsumerState<SketchControl> {
     if (_busy) return;
     final picked = fromCamera ? await takePhoto() : await pickFromLibrary();
     if (picked == null || !mounted) return;
+    await _lay(picked.bytes, extension: picked.extension, lookForPage: true);
+  }
+
+  /// A drawing copied from a drawing app, such as a Procreate canvas, laid
+  /// over the picture without passing through the camera roll. The read
+  /// starts inside the tap, as Safari requires: see [readClipboardImage].
+  Future<void> _paste() async {
+    if (_busy) return;
+    final pasted = await readClipboardImage();
+    if (!mounted) return;
+    final bytes = pasted.bytes;
+    if (bytes == null) {
+      setState(() => _pasteProblem = pasted.message);
+      return;
+    }
+    await _lay(bytes, extension: pasted.extension, lookForPage: false);
+  }
+
+  Future<void> _lay(
+    Uint8List bytes, {
+    required String extension,
+    required bool lookForPage,
+  }) async {
     setState(() {
       _busy = true;
       _failed = false;
+      _pasteProblem = null;
     });
     var failed = false;
     try {
       await ref
           .read(studiesProvider.notifier)
-          .addSketch(widget.session, picked.bytes, extension: picked.extension);
+          .addSketch(
+            widget.session,
+            bytes,
+            extension: extension,
+            lookForPage: lookForPage,
+          );
     } on Exception {
       // Most likely a format this platform cannot decode, a browser handed
       // an iPhone's HEIC.
@@ -960,7 +995,7 @@ class _SketchControlState extends ConsumerState<SketchControl> {
 
     final failure = _failed || link.photoFailed
         ? 'That photo could not be opened here. Try a JPEG or PNG.'
-        : null;
+        : _pasteProblem;
 
     /// The connected phone: what it is doing, and the way to let it go.
     Widget phone({required bool hasSketch}) => Padding(
@@ -1012,6 +1047,12 @@ class _SketchControlState extends ConsumerState<SketchControl> {
                 ),
                 button('Choose a photo', () => _add(fromCamera: false)),
               ]),
+            // Its own row: a third button beside those two cuts their
+            // labels short on a phone.
+            if (canPasteImage) ...[
+              SizedBox(height: 8 * s),
+              button('Paste', _paste),
+            ],
             SizedBox(height: 8 * s),
             Text(
               failure ??
