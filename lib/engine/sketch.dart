@@ -245,6 +245,16 @@ SketchOverlay fittedSketch({
   width: sketch.width / crop.width * picture.width,
 );
 
+/// The share of the canvas's width a sideways drag crosses to take the
+/// drawing from all picture to all sketch.
+const double kFadeDragSpan = 0.6;
+
+/// The drawing's opacity after a sideways drag of [dx] across a canvas
+/// [width] wide, begun at [start]. Rightward shows more of the drawing, the
+/// way the slider runs.
+double fadedOpacity(double start, double dx, double width) =>
+    (start + dx / (width * kFadeDragSpan)).clamp(0.0, 1.0);
+
 /// [start] as a gesture leaves it: turned by [rotation] and scaled by
 /// [scale] about the point that began at [focalStart], which has since moved
 /// to [focal]. The point of the drawing under the fingers stays under them.

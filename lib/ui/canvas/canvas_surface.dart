@@ -169,6 +169,25 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
   /// that gesture is measured from.
   SketchOverlay? _sketchStart;
 
+  /// What the last pointer down was: a finger fades the drawing, a mouse
+  /// pans as it always has.
+  PointerDeviceKind _downKind = PointerDeviceKind.touch;
+
+  /// The drawing's opacity when a one-finger drag began fading it, while
+  /// that drag lasts.
+  double? _fadeStart;
+
+  /// Fingers on the picture now, and whether more than one has been down
+  /// since they were all lifted: the finger left behind after a pinch is
+  /// ending the pinch, not starting a fade.
+  int _fingersDown = 0;
+  bool _pinched = false;
+
+  void _onPointerUp(PointerEvent event) {
+    _fingersDown = math.max(0, _fingersDown - 1);
+    if (_fingersDown == 0) _pinched = false;
+  }
+
   @override
   void dispose() {
     ScreenAwake.release();
@@ -192,6 +211,17 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
   bool get _aligning =>
       widget.session.aligningSketch && widget.session.settings.sketch != null;
 
+  /// Whether a one-finger drag fades the drawing: there is one to fade, and
+  /// the finger isn't lining it up or drawing guides. With the tool sheet
+  /// closed this is the only way to fade it, and the picture stays in view.
+  bool get _fades =>
+      _downKind == PointerDeviceKind.touch &&
+      !_pinched &&
+      widget.session.settings.sketch != null &&
+      widget.session.sketchImage != null &&
+      !_aligning &&
+      !_editing;
+
   Rect get _picture => widget.session.view.destination(_sourceSize, _size);
   Rect get _area => widget.session.view.visible(_sourceSize, _size);
 
@@ -205,6 +235,10 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
     _draft = null;
     if (_aligning) {
       setState(() => _sketchStart = widget.session.settings.sketch);
+      return;
+    }
+    if (details.pointerCount == 1 && _fades) {
+      setState(() => _fadeStart = widget.session.settings.sketch!.opacity);
       return;
     }
     if (_editing && details.pointerCount == 1 && !_size.isEmpty) {
@@ -265,6 +299,7 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
 
   void _onScaleEnd(ScaleEndDetails details) {
     if (_sketchStart != null) setState(() => _sketchStart = null);
+    if (_fadeStart != null) setState(() => _fadeStart = null);
     if (_draft case final draft?) {
       final session = widget.session;
       final crop = session.settings.crop;
@@ -318,6 +353,16 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
 
   void _onScaleUpdate(ScaleUpdateDetails details) {
     final session = widget.session;
+    if (_fadeStart case final start?) {
+      if (_size.isEmpty) return;
+      // Positions arrive in the picture's unflipped space; on screen,
+      // rightward still means more of the drawing.
+      final dx = details.localFocalPoint.dx - _focalStart.dx;
+      session.setSketchOpacity(
+        fadedOpacity(start, session.flipped ? -dx : dx, _size.width),
+      );
+      return;
+    }
     if (_sketchStart case final start?) {
       // Anywhere on the picture takes hold of the drawing, not only the
       // drawing itself: shrunk small or pushed aside, it would otherwise be
@@ -654,12 +699,18 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
         // Flipped outside the gestures, so every position they report is
         // already in the picture's own, unflipped space: a pinch or a double
         // tap still zooms on the passage under the fingers.
-        return Transform.flip(
+        final surface = Transform.flip(
           flipX: session.flipped,
           flipY: session.flipped,
           child: Listener(
             onPointerSignal: _onScroll,
-            onPointerDown: (event) => _downAt = event.localPosition,
+            onPointerDown: (event) {
+              _downAt = event.localPosition;
+              _downKind = event.kind;
+              if (++_fingersDown > 1) _pinched = true;
+            },
+            onPointerUp: _onPointerUp,
+            onPointerCancel: _onPointerUp,
             child: MouseRegion(
               cursor: _cursor,
               onHover: (event) {
@@ -831,6 +882,50 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
               ),
             ),
           ),
+        );
+        final sketch = session.settings.sketch;
+        // Always a stack, so laying on or taking off a drawing doesn't
+        // rebuild the picture's gestures from scratch.
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            surface,
+            // Outside the flip, so it reads upright at the top whichever
+            // way the picture is turned.
+            if (sketch != null)
+              Positioned(
+                top: math.max(12, MediaQuery.paddingOf(context).top + 8),
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: _fadeStart == null ? 0 : 1,
+                    duration: AskanceMotion.chromeFade,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AskanceColors.graphite,
+                          borderRadius: BorderRadius.circular(
+                            AskanceRadius.button,
+                          ),
+                        ),
+                        child: Text(
+                          'Sketch ${(sketch.opacity * 100).round()}%',
+                          style: AskanceText.label(
+                            14,
+                            color: AskanceColors.gesso,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         );
       },
     );
