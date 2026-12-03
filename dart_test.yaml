@@ -1,0 +1,3 @@
+tags:
+  # Runs in Chrome under `make test`: behaviour that only the web engine has.
+  browser:

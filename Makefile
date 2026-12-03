@@ -157,9 +157,10 @@ logs:
 	@id=$${ANDROID:-$$($(PICK) android)} && \
 	adb -s "$$id" logcat --pid=$$(adb -s "$$id" shell pidof -s com.julianjelfs.askance)
 
-## test: run the test suite
+## test: run the test suite, then the tests tagged browser in Chrome
 test:
 	flutter test
+	flutter test --platform chrome --wasm --tags browser
 
 ## analyze: static analysis
 analyze:

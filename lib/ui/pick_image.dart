@@ -2,6 +2,8 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'decodable/decodable_image.dart';
+
 /// A picked source image, with a suggested name to seed nothing in particular —
 /// studies are auto-named and renamed in place.
 typedef PickedImage = ({Uint8List bytes, String extension});
@@ -23,21 +25,18 @@ Future<PickedImage?> pickFromLibrary() async {
   if (_usesImagePicker) {
     final file = await ImagePicker().pickImage(source: ImageSource.gallery);
     if (file == null) return null;
-    return (
-      bytes: await file.readAsBytes(),
-      extension: _extensionOf(file.name),
-    );
+    return _decodable(file);
   }
 
   const group = XTypeGroup(
     label: 'Images',
-    extensions: ['jpg', 'jpeg', 'png', 'heic', 'webp'],
+    extensions: ['jpg', 'jpeg', 'png', 'heic', 'webp', 'avif'],
     uniformTypeIdentifiers: ['public.image'],
     mimeTypes: ['image/*'],
   );
   final file = await openFile(acceptedTypeGroups: const [group]);
   if (file == null) return null;
-  return (bytes: await file.readAsBytes(), extension: _extensionOf(file.name));
+  return _decodable(file);
 }
 
 Future<PickedImage?> takePhoto() async {
@@ -46,8 +45,13 @@ Future<PickedImage?> takePhoto() async {
   // input with a capture attribute, which the browser answers with a camera.
   final file = await ImagePicker().pickImage(source: ImageSource.camera);
   if (file == null) return null;
-  return (bytes: await file.readAsBytes(), extension: _extensionOf(file.name));
+  return _decodable(file);
 }
+
+Future<PickedImage> _decodable(XFile file) async => decodableImage((
+  bytes: await file.readAsBytes(),
+  extension: _extensionOf(file.name),
+));
 
 String _extensionOf(String name) {
   final dot = name.lastIndexOf('.');
