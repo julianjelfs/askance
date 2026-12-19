@@ -491,6 +491,14 @@ class _RailState extends ConsumerState<_Rail> {
           value: ContrastControl.readout(settings.contrast),
         ),
         ContrastControl(session: session),
+        if (settings.mode == ViewMode.value) ...[
+          const SizedBox(height: 10),
+          ControlLabelRow(
+            label: 'Blend',
+            value: SoftnessControl.readout(settings.softness),
+          ),
+          SoftnessControl(session: session),
+        ],
         if (settings.mode != ViewMode.photo) ...[
           _gap,
           const ControlLabelRow(label: 'Shapes'),

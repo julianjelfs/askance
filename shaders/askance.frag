@@ -49,6 +49,11 @@ uniform vec3 uOutline;
 // the light's uLine..1.
 uniform float uLine;
 
+// How far the border between two neighbouring values is softened, 0..1, on
+// the value map only. Zero is a hard cut. One runs each value into the next
+// from the middle of its band, which is continuous tone.
+uniform float uSoft;
+
 uniform sampler2D uSrc;
 
 out vec4 fragColor;
@@ -80,24 +85,42 @@ float tone(float v) {
   return clamp((v - 0.5) * k + 0.5 + uBias, 0.0, 1.0);
 }
 
+// Where a pixel stands on the ladder of values: its band is the whole part,
+// and the rest is how far through that band it has got.
 // Thresholds are absolute, never derived from what happens to be on screen,
 // so a pixel keeps its value between a wide view and a close-up.
-float bandAt(vec2 devPx) {
+float ladderAt(vec2 devPx) {
   vec3 c = texture(uSrc, devPx / uDevice).rgb;
   // Banded through the tone curve: uBias slides the whole ladder of
   // thresholds at once, uContrast spreads or squeezes it about the middle.
   float t = tone(lstar(c) / 100.0);
   if (uLine <= 0.0) {
-    return clamp(floor(t * uSteps), 0.0, uSteps - 1.0);
+    return t * uSteps;
   }
   if (t < uLine) {
-    return clamp(floor(t / uLine * uShadowSteps), 0.0, uShadowSteps - 1.0);
+    return t / uLine * uShadowSteps;
   }
-  float light = uSteps - uShadowSteps;
-  return uShadowSteps + clamp(
-    floor((t - uLine) / (1.0 - uLine) * light),
-    0.0,
-    light - 1.0
+  return uShadowSteps + (t - uLine) / (1.0 - uLine) * (uSteps - uShadowSteps);
+}
+
+float bandAt(vec2 devPx) {
+  return clamp(floor(ladderAt(devPx)), 0.0, uSteps - 1.0);
+}
+
+// The value map's colour with its borders softened: either side of a
+// threshold, within uSoft / 2 of a band, one value runs into the next. How
+// wide that looks on screen is the photograph's doing. Where it changes
+// fast the border stays crisp, and where a form turns slowly it spreads.
+vec3 softAt(vec2 devPx) {
+  // Measured from band middles, so the whole part is the band below the
+  // nearest threshold and the rest is 0.5 exactly on it.
+  float y = ladderAt(devPx) - 0.5;
+  float below = floor(y);
+  float mixed = clamp((fract(y) - 0.5) / uSoft + 0.5, 0.0, 1.0);
+  return mix(
+    rampAt(clamp(below, 0.0, uSteps - 1.0)),
+    rampAt(clamp(below + 1.0, 0.0, uSteps - 1.0)),
+    mixed
   );
 }
 
@@ -151,5 +174,5 @@ void main() {
     return;
   }
 
-  fragColor = vec4(rampAt(bandAt(devPx)), 1.0);
+  fragColor = vec4(uSoft > 0.0 ? softAt(devPx) : rampAt(bandAt(devPx)), 1.0);
 }

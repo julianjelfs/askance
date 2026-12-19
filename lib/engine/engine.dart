@@ -778,6 +778,7 @@ class ValueShader {
     FamilySplit? split,
     Color outline = const Color(0xFF000000),
     bool familyOutline = false,
+    double softness = 0,
   }) {
     final shader = _program.fragmentShader();
     shader
@@ -813,7 +814,8 @@ class ValueShader {
       ..setFloat(34, outline.r)
       ..setFloat(35, outline.g)
       ..setFloat(36, outline.b)
-      ..setFloat(37, split?.at ?? 0);
+      ..setFloat(37, split?.at ?? 0)
+      ..setFloat(38, softness);
     return shader;
   }
 }

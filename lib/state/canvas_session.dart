@@ -367,6 +367,14 @@ class CanvasSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setSoftness(double softness) {
+    final next = softness.clamp(0.0, 1.0);
+    if (next == settings.softness) return;
+    settings = settings.copyWith(softness: next);
+    _persistSoon();
+    notifyListeners();
+  }
+
   /// Splits the picture into light and shadow families, or stops. Splitting
   /// moves no value: the line goes on the band boundary nearest where the
   /// photograph's darks and lights part, so only the tint changes. The

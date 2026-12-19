@@ -265,6 +265,11 @@ class ValuePainter extends CustomPainter {
       bias: settings.bias,
       contrast: settings.contrast,
       split: settings.split,
+      // Only the value map blends. Random hues would mix into colours that
+      // are no value's, and one value picked out alone is known by its edge.
+      softness: settings.mode == ViewMode.value && isolatedBand == null
+          ? settings.softness
+          : 0,
     )..setImageSampler(0, source);
 
     canvas.drawRect(area, Paint()..shader = _fragment!);

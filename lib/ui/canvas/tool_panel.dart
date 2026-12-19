@@ -248,6 +248,26 @@ class ContrastControl extends StatelessWidget {
   );
 }
 
+/// Softens the border between neighbouring values on the value map.
+class SoftnessControl extends StatelessWidget {
+  const SoftnessControl({super.key, required this.session});
+  final CanvasSession session;
+
+  static String readout(double softness) => '${(softness * 100).round()}';
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      RuleSlider(
+        value: session.settings.softness,
+        onChanged: session.setSoftness,
+      ),
+      const SliderEnds('Hard', 'Blended'),
+    ],
+  );
+}
+
 class DetailControl extends StatelessWidget {
   const DetailControl({super.key, required this.session});
   final CanvasSession session;
@@ -716,6 +736,14 @@ class PictureControl extends StatelessWidget {
           value: ContrastControl.readout(settings.contrast),
         ),
         ContrastControl(session: session),
+        if (settings.mode == ViewMode.value) ...[
+          SizedBox(height: 10 * s),
+          ControlLabelRow(
+            label: 'Blend',
+            value: SoftnessControl.readout(settings.softness),
+          ),
+          SoftnessControl(session: session),
+        ],
         SizedBox(height: 14 * s),
         FlipControl(session: session),
       ],

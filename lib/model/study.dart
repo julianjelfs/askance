@@ -52,6 +52,7 @@ class StudySettings {
     this.lockDetail = false,
     this.bias = 0,
     this.contrast = 0,
+    this.softness = 0,
     this.randomSeed = 0,
     this.skeletonBase = ViewMode.value,
     this.view = const ViewTransform(),
@@ -115,6 +116,12 @@ class StudySettings {
   /// the picture's tone curve: the value map bands the photograph through
   /// it, and PHOTO shows the photograph through it.
   final double contrast;
+
+  /// How far the border between two neighbouring values is softened on the
+  /// value map, 0..1. Zero cuts each value hard against the next. Up, one
+  /// runs into the next wherever the photograph changes slowly, and at 1
+  /// the map is continuous tone.
+  final double softness;
 
   /// Which deal of colours the RANDOM mode is showing. Kept with the study so
   /// a palette that sparked something survives closing it; tapping RANDOM
@@ -256,6 +263,7 @@ class StudySettings {
     bool? lockDetail,
     double? bias,
     double? contrast,
+    double? softness,
     int? randomSeed,
     ViewMode? skeletonBase,
     ViewTransform? view,
@@ -283,6 +291,7 @@ class StudySettings {
     lockDetail: lockDetail ?? this.lockDetail,
     bias: bias ?? this.bias,
     contrast: contrast ?? this.contrast,
+    softness: softness ?? this.softness,
     randomSeed: randomSeed ?? this.randomSeed,
     skeletonBase: skeletonBase ?? this.skeletonBase,
     view: view ?? this.view,
@@ -310,6 +319,7 @@ class StudySettings {
     'lockDetail': lockDetail,
     'bias': bias,
     'contrast': contrast,
+    'softness': softness,
     'randomSeed': randomSeed,
     'splitBase': skeletonBase.name,
     'zoom': view.zoom,
@@ -360,6 +370,7 @@ class StudySettings {
           (json['tone'] is Map ? (json['tone'] as Map)['contrast'] : null),
       0,
     ).clamp(-1.0, 1.0),
+    softness: _double(json['softness'], 0).clamp(0.0, 1.0),
     randomSeed: _int(json['randomSeed'], 0),
     skeletonBase:
         _enumByName(ViewMode.values, json['splitBase'], ViewMode.value) ==
@@ -417,6 +428,7 @@ class StudySettings {
       other.lockDetail == lockDetail &&
       other.bias == bias &&
       other.contrast == contrast &&
+      other.softness == softness &&
       other.randomSeed == randomSeed &&
       other.skeletonBase == skeletonBase &&
       other.view == view &&
@@ -444,6 +456,7 @@ class StudySettings {
     lockDetail,
     bias,
     contrast,
+    softness,
     randomSeed,
     skeletonBase,
     view,
