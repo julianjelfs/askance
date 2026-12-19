@@ -174,6 +174,25 @@ void main() {
     expect(lengths[2], closeTo(0.5, 1e-9));
   });
 
+  test('the unit is stepped off along a longer line from its first end, and '
+      'not at all along one no longer than it', () {
+    const photo = Size(400, 200);
+    const lines = [
+      // The unit: 100px across.
+      BoardLine(Offset(0.1, 0.5), Offset(0.35, 0.5)),
+      // 150px down, so the unit ends two thirds of the way along.
+      BoardLine(Offset(0.5, 0.1), Offset(0.5, 0.85)),
+      // 50px across, too short to hold the unit.
+      BoardLine(Offset(0.6, 0.2), Offset(0.725, 0.2)),
+    ];
+    final lengths = lengthsIn(lines, 0, photo)!;
+    final mark = unitMark(lines[1], lengths[1])!;
+    expect(mark.dx, closeTo(0.5, 1e-9));
+    expect(mark.dy, closeTo(0.6, 1e-9));
+    expect(unitMark(lines[0], lengths[0]), isNull);
+    expect(unitMark(lines[2], lengths[2]), isNull);
+  });
+
   test('a line moved toward an edge stops at it without shortening or '
       'turning', () {
     const line = BoardLine(Offset(0.6, 0.4), Offset(0.9, 0.2));

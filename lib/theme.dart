@@ -30,6 +30,10 @@ abstract final class AskanceColors {
   /// The accent as text or a thin line on gesso, dark enough to read.
   static const accentInk = Color(0xFFB8340F);
 
+  /// The selected line's length stepped off along a longer one: a violet far
+  /// enough from the accent to read as a second thing on the same line.
+  static const measure = Color(0xFF7A3FF2);
+
   static const muted = Color(0xFF6A655E);
   static const mutedOnDark = Color(0xFFA39E96);
 

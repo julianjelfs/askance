@@ -979,8 +979,8 @@ class _SketchPainter extends CustomPainter {
 
 /// What only shows while guides are being drawn: a handle on every end and
 /// corner, the selected line picked out with every other line's length as a
-/// multiple of it, the selected box picked out, and the line or box being
-/// dragged out.
+/// multiple of it and its own length stepped off along each longer line, the
+/// selected box picked out, and the line or box being dragged out.
 class _LineEditPainter extends CustomPainter {
   _LineEditPainter({
     required this.lines,
@@ -1018,6 +1018,10 @@ class _LineEditPainter extends CustomPainter {
   /// the middle tick.
   static const double _labelGap = 6;
 
+  /// How far the notch at the end of a stepped-off unit reaches either side
+  /// of its line.
+  static const double _notchReach = 6;
+
   @override
   void paint(Canvas canvas, Size size) {
     if (visible.isEmpty || picture.isEmpty) return;
@@ -1040,6 +1044,33 @@ class _LineEditPainter extends CustomPainter {
           ..strokeWidth = 5
           ..strokeCap = StrokeCap.round,
       );
+    }
+
+    // On every line longer than the selected one, the selected one's length
+    // stepped off from the first end, so the proportion can be seen and not
+    // only read.
+    final lengths = switch ((selected, photo)) {
+      (final unit?, final size?) => lengthsIn(lines, unit, size),
+      _ => null,
+    };
+    if (lengths != null) {
+      final span = Paint()
+        ..color = AskanceColors.measure
+        ..strokeWidth = 4;
+      for (var i = 0; i < lines.length; i++) {
+        final mark = unitMark(lines[i], lengths[i]);
+        if (mark == null) continue;
+        final from = lineToScreen(lines[i].a, crop, picture);
+        final to = lineToScreen(mark, crop, picture);
+        canvas.drawLine(from, to, span);
+        // A notch across the line where the unit ends.
+        final along = to - from;
+        if (along.distance == 0) continue;
+        final across =
+            Offset(-along.dy, along.dx) / along.distance * _notchReach;
+        canvas.drawLine(to - across, to + across, span..strokeWidth = 2);
+        span.strokeWidth = 4;
+      }
     }
 
     void handle(Offset at, {required bool filled}) {
@@ -1090,18 +1121,16 @@ class _LineEditPainter extends CustomPainter {
       }
     }
 
-    if ((selected, photo) case (final unit?, final size?)) {
-      if (lengthsIn(lines, unit, size) case final lengths?) {
-        for (var i = 0; i < lines.length; i++) {
-          // The unit is 1 by definition, and already picked out.
-          if (i == unit) continue;
-          _label(
-            canvas,
-            lineToScreen(lines[i].a, crop, picture),
-            lineToScreen(lines[i].b, crop, picture),
-            '×${lengths[i].toStringAsFixed(2)}',
-          );
-        }
+    if (lengths != null) {
+      for (var i = 0; i < lines.length; i++) {
+        // The unit is 1 by definition, and already picked out.
+        if (i == selected) continue;
+        _label(
+          canvas,
+          lineToScreen(lines[i].a, crop, picture),
+          lineToScreen(lines[i].b, crop, picture),
+          '×${lengths[i].toStringAsFixed(2)}',
+        );
       }
     }
 

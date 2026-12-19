@@ -86,6 +86,14 @@ List<double>? lengthsIn(List<BoardLine> lines, int unit, Size photo) {
   return [for (final line in lines) lineLength(line, photo) / by];
 }
 
+/// Where the unit's length runs out along [line], stepped off from its
+/// first end, given the line is [multiple] units long. Null unless the line
+/// is longer than the unit, since only then does the unit fit on it.
+Offset? unitMark(BoardLine line, double multiple) {
+  if (!(multiple > 1)) return null;
+  return Offset.lerp(line.a, line.b, 1 / multiple);
+}
+
 /// How near, in logical pixels, a click has to be to an end or a line to
 /// take hold of it.
 const double kLineReach = 8;
