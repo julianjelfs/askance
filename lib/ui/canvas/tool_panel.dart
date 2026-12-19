@@ -255,17 +255,31 @@ class SoftnessControl extends StatelessWidget {
 
   static String readout(double softness) => '${(softness * 100).round()}';
 
+  /// BLOCK cuts its flat shapes before the values are painted, so there is
+  /// no tone left between them to blend.
+  static bool applies(StudySettings settings) =>
+      settings.smoothing != Smoothing.block;
+
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      RuleSlider(
-        value: session.settings.softness,
-        onChanged: session.setSoftness,
+  Widget build(BuildContext context) {
+    final enabled = applies(session.settings);
+    return IgnorePointer(
+      ignoring: !enabled,
+      child: Opacity(
+        opacity: enabled ? 1 : 0.35,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            RuleSlider(
+              value: session.settings.softness,
+              onChanged: session.setSoftness,
+            ),
+            const SliderEnds('Hard', 'Blended'),
+          ],
+        ),
       ),
-      const SliderEnds('Hard', 'Blended'),
-    ],
-  );
+    );
+  }
 }
 
 class DetailControl extends StatelessWidget {
