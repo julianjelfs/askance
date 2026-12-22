@@ -138,6 +138,12 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
   Timer? _pendingTap;
   Offset _lastTapPosition = Offset.zero;
 
+  /// The corner or side of a finished polygon just clicked, for as long as
+  /// another click there makes a double. The click that closes a polygon
+  /// never counts: a second one would take out the corner it closed on.
+  ({int polygon, int? corner, int? side})? _clickedPart;
+  Timer? _clickedPartTimer;
+
   /// Where the pointer went down, which is where a drag took hold: the scale
   /// recogniser only reports where it was once it had moved far enough.
   Offset _downAt = Offset.zero;
@@ -204,6 +210,7 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
     HardwareKeyboard.instance.removeHandler(_onKey);
     widget.session.blur.removeListener(_readProbe);
     _pendingTap?.cancel();
+    _clickedPartTimer?.cancel();
     _disposer.disposeAll();
     super.dispose();
   }
@@ -314,9 +321,9 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
         session.selectBox(index);
         return;
       }
-      if (polygonEdgeAt(polygons, _downAt, crop, _picture) case final index?) {
-        _movingPolygon = (polygon: index, start: polygons[index]);
-        session.selectPolygon(index);
+      if (polygonEdgeAt(polygons, _downAt, crop, _picture) case final at?) {
+        _movingPolygon = (polygon: at.polygon, start: polygons[at.polygon]);
+        session.selectPolygon(at.polygon);
         return;
       }
       if (_area.contains(_downAt)) {
@@ -620,11 +627,17 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
     });
   }
 
+  void _forgetClickedPart() {
+    _clickedPartTimer?.cancel();
+    _clickedPart = null;
+  }
+
   /// A click while drawing guides. Acts at once, with no wait for a second
   /// click: drawing takes the double click's zoom, and the scroll wheel
   /// still zooms. Lines and boxes are drawn by dragging, so a click only
   /// selects the guide under it, or lets go of the selection. A polygon is
-  /// drawn by clicking its corners.
+  /// drawn by clicking its corners. Once closed, a double click on a corner
+  /// takes it out, and one on a side adds a corner in its middle.
   void _onGuideClick(Offset position) {
     final session = widget.session;
     if (session.draftPolygon.isNotEmpty) {
@@ -650,10 +663,29 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
       return;
     }
     final polygons = session.settings.polygons;
-    final polygon =
-        polygonCornerAt(polygons, position, crop, picture)?.polygon ??
-        polygonEdgeAt(polygons, position, crop, picture);
+    final corner = polygonCornerAt(polygons, position, crop, picture);
+    final edge = corner == null
+        ? polygonEdgeAt(polygons, position, crop, picture)
+        : null;
+    final polygon = corner?.polygon ?? edge?.polygon;
     if (polygon != null) {
+      final part = (polygon: polygon, corner: corner?.corner, side: edge?.side);
+      if (_clickedPart == part) {
+        _forgetClickedPart();
+        final was = polygons[polygon];
+        final now = corner != null
+            ? was.withoutCorner(corner.corner)
+            : was.withMiddleOf(edge!.side);
+        session.selectPolygon(polygon);
+        if (now != null) session.setPolygon(polygon, now);
+        return;
+      }
+      _forgetClickedPart();
+      _clickedPart = part;
+      _clickedPartTimer = Timer(
+        AskanceMotion.doubleTapWindow,
+        _forgetClickedPart,
+      );
       session.selectPolygon(
         polygon == session.selectedPolygon ? null : polygon,
       );

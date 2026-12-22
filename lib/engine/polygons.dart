@@ -23,6 +23,21 @@ class BoardPolygon {
   BoardPolygon withCorner(int index, Offset to) =>
       BoardPolygon([...corners]..[index] = to);
 
+  /// The polygon without corner [index], its neighbours joined up. Null when
+  /// what is left would enclose nothing.
+  BoardPolygon? withoutCorner(int index) => corners.length <= minCorners
+      ? null
+      : BoardPolygon([...corners]..removeAt(index));
+
+  /// The polygon with a new corner in the middle of [side], the one from
+  /// corner [side] to the next.
+  BoardPolygon withMiddleOf(int side) => BoardPolygon(
+    [...corners]..insert(
+      side + 1,
+      (corners[side] + corners[(side + 1) % corners.length]) / 2,
+    ),
+  );
+
   /// The polygon moved by [by], kept inside the photograph without changing
   /// its shape.
   BoardPolygon movedBy(Offset by) {
@@ -85,15 +100,15 @@ class BoardPolygon {
 }
 
 /// The one of [polygons] with a side nearest [screen] and within
-/// [kLineReach] of it. Only the sides, as for a box: inside is free to draw
-/// in.
-int? polygonEdgeAt(
+/// [kLineReach] of it, and which side, numbered by the corner it leaves
+/// from. Only the sides, as for a box: inside is free to draw in.
+({int polygon, int side})? polygonEdgeAt(
   List<BoardPolygon> polygons,
   Offset screen,
   Rect crop,
   Rect picture,
 ) {
-  int? found;
+  ({int polygon, int side})? found;
   var best = kLineReach;
   for (var i = 0; i < polygons.length; i++) {
     final corners = polygonToScreen(polygons[i], crop, picture);
@@ -105,7 +120,7 @@ int? polygonEdgeAt(
       );
       if (d <= best) {
         best = d;
-        found = i;
+        found = (polygon: i, side: c);
       }
     }
   }

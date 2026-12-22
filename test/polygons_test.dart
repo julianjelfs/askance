@@ -111,8 +111,12 @@ void main() {
 
     // A click that slips into a drag still places a corner, where it ends.
     await drag(const Offset(290, 390), const Offset(10, 10));
-    // A few pixels off the first corner closes it, adding none.
+    // A few pixels off the first corner closes it, adding none; closing
+    // with a double click takes nothing out again.
+    await tester.tapAt(const Offset(103, 152), kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 100));
     await click(103, 152);
+    session.selectPolygon(0);
     expect(session.draftPolygon, isEmpty);
     expectCorners(const [Offset(100, 150), Offset(300, 150), Offset(300, 400)]);
     expect(session.selectedPolygon, 0);
@@ -124,6 +128,31 @@ void main() {
     await drag(const Offset(200, 150), const Offset(20, 30));
     expectCorners(const [Offset(120, 180), Offset(320, 180), Offset(260, 480)]);
     expect(session.view, const ViewTransform(), reason: 'no pan');
+
+    Future<void> doubleClick(double x, double y) async {
+      await tester.tapAt(Offset(x, y), kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 100));
+      await click(x, y);
+    }
+
+    // Double clicked anywhere along it, the side that joins the last corner
+    // to the first gains one in its middle.
+    await doubleClick(155, 255);
+    expectCorners(const [
+      Offset(120, 180),
+      Offset(320, 180),
+      Offset(260, 480),
+      Offset(190, 330),
+    ]);
+    // Two slow clicks on a corner only select; a double takes it out.
+    await click(320, 180);
+    await click(320, 180);
+    expect(session.settings.polygons.single.corners, hasLength(4));
+    await doubleClick(320, 180);
+    expectCorners(const [Offset(120, 180), Offset(260, 480), Offset(190, 330)]);
+    // A triangle has none to spare.
+    await doubleClick(120, 180);
+    expect(session.settings.polygons.single.corners, hasLength(3));
 
     // Escape gives up a polygon part way without ending the mode or
     // touching the finished one.

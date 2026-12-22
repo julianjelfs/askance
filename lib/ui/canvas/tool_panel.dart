@@ -900,9 +900,10 @@ class GuidesControl extends StatelessWidget {
           (true, GuideShape.polygon) =>
             'Click each corner in turn, then the first again to close it. '
                 'Backspace takes back the last corner. Drag a corner to '
-                'change it, or a side to move it. Hold Shift to keep a side '
-                'level, plumb or at 15° steps. Click a side, then press '
-                'Delete to remove the polygon.',
+                'change it, or a side to move it. Double click a corner to '
+                'remove it, or a side to add a corner in its middle. Hold '
+                'Shift to keep a side level, plumb or at 15° steps. Click a '
+                'side, then press Delete to remove the polygon.',
           (false, _) =>
             'Lines, boxes and polygons over the picture, saved and exported with '
                 'the study. Each box is labelled width to height.',
