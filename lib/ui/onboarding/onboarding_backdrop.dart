@@ -73,9 +73,18 @@ LandmarkFit? tourFit(StudySettings settings, Size photo, Size drawing) {
 /// Held behind a scrim that goes to solid ink at the bottom, where the title,
 /// body and call to action sit.
 class OnboardingBackdrop extends ConsumerStatefulWidget {
-  const OnboardingBackdrop({super.key, required this.settings, this.onSettled});
+  const OnboardingBackdrop({
+    super.key,
+    required this.settings,
+    this.onSettled,
+    this.sketchFade = kAlwaysCompleteAnimation,
+  });
 
   final StudySettings settings;
+
+  /// How far the drawing in [settings], if any, has faded in, from none of it
+  /// to its own opacity.
+  final Animation<double> sketchFade;
 
   /// Fires once each time the pass for the *current* settings has rendered —
   /// the moment this backdrop is actually showing what it was asked for. The
@@ -168,6 +177,7 @@ class _OnboardingBackdropState extends ConsumerState<OnboardingBackdrop> {
                       settings: widget.settings,
                       photo: _sizeOf(image),
                       picture: view.destination(_sizeOf(image), size),
+                      fade: widget.sketchFade,
                     ),
             );
           },
@@ -185,7 +195,10 @@ class _SketchPainter extends CustomPainter {
     required this.settings,
     required this.photo,
     required this.picture,
-  });
+    required this.fade,
+  }) : super(repaint: fade);
+
+  final Animation<double> fade;
 
   final ui.Image image;
   final StudySettings settings;
@@ -198,11 +211,15 @@ class _SketchPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final sketch = settings.sketch;
     final fit = tourFit(settings, photo, _sizeOf(image));
-    if (sketch == null || fit == null) return;
+    if (sketch == null || fit == null || fade.value == 0) return;
     paintSketch(
       canvas,
       image,
-      fit.overlay(sketch, photo, _sizeOf(image)),
+      fit.overlay(
+        sketch.copyWith(opacity: sketch.opacity * fade.value),
+        photo,
+        _sizeOf(image),
+      ),
       settings.crop,
       picture,
       picture.intersect(Offset.zero & size),
@@ -214,7 +231,8 @@ class _SketchPainter extends CustomPainter {
       old.image != image ||
       old.settings != settings ||
       old.photo != photo ||
-      old.picture != picture;
+      old.picture != picture ||
+      old.fade != fade;
 }
 
 /// The landmarks in [settings], placed where [OnboardingBackdrop] draws the

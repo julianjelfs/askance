@@ -68,8 +68,50 @@ const kTourCheck = StudySettings(
   ),
 );
 
-class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
+class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
+    with SingleTickerProviderStateMixin {
   int _step = 0;
+
+  /// The first panel in the order its copy tells it: the photograph alone,
+  /// then the drawing over it, then the landmarks.
+  late final _check = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 3000),
+  );
+  late final _sketchFade = CurvedAnimation(
+    parent: _check,
+    curve: const Interval(0.4, 0.85, curve: Curves.easeInOut),
+  );
+  late final _marksFade = CurvedAnimation(
+    parent: _check,
+    curve: const Interval(0.85, 1),
+  );
+  bool _checkStarted = false;
+
+  /// Waits for everything it shows, so a slow download does not eat the
+  /// photograph's moment alone.
+  void _startCheck() {
+    if (_checkStarted ||
+        ref.watch(onboardingImageProvider).valueOrNull == null ||
+        ref.watch(onboardingSketchProvider).valueOrNull == null ||
+        ref.watch(shaderProvider).valueOrNull == null) {
+      return;
+    }
+    _checkStarted = true;
+    final still = MediaQuery.disableAnimationsOf(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      still ? _check.value = 1 : _check.forward();
+    });
+  }
+
+  @override
+  void dispose() {
+    _sketchFade.dispose();
+    _marksFade.dispose();
+    _check.dispose();
+    super.dispose();
+  }
 
   /// The backdrop crossfade, in three acts. [_below] is the pass on screen.
   /// A step change mounts a second backdrop over it, invisible until its own
@@ -176,6 +218,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Widget build(BuildContext context) {
     final s = DesignScale.of(context);
     final panel = _panels[_step];
+    _startCheck();
 
     // The whole pane arrives on a fade — it appears inside the desktop
     // shelf as much as it owns a phone screen, and popping into existence
@@ -196,6 +239,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             OnboardingBackdrop(
               key: const ValueKey('backdrop-below'),
               settings: _below,
+              sketchFade: _sketchFade,
               onSettled: (settings) {
                 if (_awaitingBelow && settings == _below) {
                   setState(() {
@@ -237,7 +281,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     opacity: i == _step ? 1 : 0,
                     duration: _fade,
                     curve: AskanceMotion.slide,
-                    child: OnboardingLandmarks(settings: p.settings),
+                    child: FadeTransition(
+                      opacity: _marksFade,
+                      child: OnboardingLandmarks(settings: p.settings),
+                    ),
                   ),
                 ),
             SafeArea(
