@@ -536,16 +536,19 @@ class _RailState extends ConsumerState<_Rail> {
       cropSummary(session),
       if (settings.grid != GridMode.off) '$n × $n grid',
       ?_guidesSummary(settings),
+      if (session.pictureHidden) 'picture hidden',
     ].join(' · ');
   }
 
-  /// How many lines and boxes there are, or null for none.
+  /// How many guides of each shape there are, or null for none.
   static String? _guidesSummary(StudySettings settings) {
     final lines = settings.lines.length;
     final boxes = settings.boxes.length;
+    final polygons = settings.polygons.length;
     final parts = [
       if (lines > 0) '$lines ${lines == 1 ? 'line' : 'lines'}',
       if (boxes > 0) '$boxes ${boxes == 1 ? 'box' : 'boxes'}',
+      if (polygons > 0) '$polygons ${polygons == 1 ? 'polygon' : 'polygons'}',
     ];
     return parts.isEmpty ? null : parts.join(' · ');
   }

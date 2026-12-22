@@ -839,8 +839,8 @@ class GridControl extends StatelessWidget {
   }
 }
 
-/// Drawing guides over the picture: straight lines, and boxes that say
-/// their proportions. Desktop only: see [CanvasSurface.editLines].
+/// Drawing guides over the picture: straight lines, boxes that say
+/// their proportions, and polygons. Desktop only: see [CanvasSurface.editLines].
 class GuidesControl extends StatelessWidget {
   const GuidesControl({super.key, required this.session});
   final CanvasSession session;
@@ -848,7 +848,6 @@ class GuidesControl extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final drawing = session.drawingLines;
-    final settings = session.settings;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -882,7 +881,7 @@ class GuidesControl extends StatelessWidget {
                 height: 38,
                 fontSize: 13.5,
                 centred: true,
-                enabled: settings.lines.isNotEmpty || settings.boxes.isNotEmpty,
+                enabled: session.hasGuides || session.draftPolygon.isNotEmpty,
                 onPressed: session.clearGuides,
               ),
             ),
@@ -898,13 +897,37 @@ class GuidesControl extends StatelessWidget {
             'Drag to draw a box. Drag a corner to resize it, or a side to '
                 'move it. Hold Shift to keep it square. Click a box, then '
                 'press Delete to remove it.',
+          (true, GuideShape.polygon) =>
+            'Click each corner in turn, then the first again to close it. '
+                'Backspace takes back the last corner. Drag a corner to '
+                'change it, or a side to move it. Hold Shift to keep a side '
+                'level, plumb or at 15° steps. Click a side, then press '
+                'Delete to remove the polygon.',
           (false, _) =>
-            'Lines and boxes over the picture, saved and exported with '
+            'Lines, boxes and polygons over the picture, saved and exported with '
                 'the study. Each box is labelled width to height.',
         }, style: AskanceText.caption(12.5)),
+        if (session.hasGuides) ...[
+          const SizedBox(height: 8),
+          HidePictureControl(session: session),
+        ],
       ],
     );
   }
+}
+
+/// Leaves only the guides showing. For a study that has some: see
+/// [CanvasSession.pictureHidden].
+class HidePictureControl extends StatelessWidget {
+  const HidePictureControl({super.key, required this.session});
+  final CanvasSession session;
+
+  @override
+  Widget build(BuildContext context) => RuleCheckbox(
+    label: 'Hide the picture, show only guides',
+    value: session.pictureHidden,
+    onChanged: session.setPictureHidden,
+  );
 }
 
 /// A photograph of the drawing made from the study, laid over the picture
@@ -1538,6 +1561,12 @@ class ToolPanel extends StatelessWidget {
         ],
         CanvasTool.grid => [
           BoardControl(session: session, onEditCrop: onEditCrop),
+          // Guides are drawn with a mouse, but a study that has them can be
+          // drawn from on the phone.
+          if (session.hasGuides) ...[
+            SizedBox(height: 14 * s),
+            HidePictureControl(session: session),
+          ],
         ],
         CanvasTool.tone => [ToneControl(session: session)],
         CanvasTool.sketch => [SketchControl(session: session)],

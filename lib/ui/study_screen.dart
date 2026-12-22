@@ -59,7 +59,8 @@ class _StudyScreenState extends ConsumerState<StudyScreen> {
 
 /// The study's keyboard shortcuts: the up arrow flips the picture, Escape
 /// stops lining up a sketch, and while guides are being drawn, Delete or
-/// Backspace removes the selected line or box and Escape lets go of the
+/// Backspace removes the selected guide, or the last corner of a polygon
+/// being drawn, and Escape gives up that polygon, then lets go of the
 /// selection, then stops drawing.
 ///
 /// Heard from the keyboard directly rather than bound through focus: the
@@ -123,10 +124,12 @@ class _StudyKeysState extends State<StudyKeys> {
     if (!session.drawingLines) return false;
     if (key == LogicalKeyboardKey.delete ||
         key == LogicalKeyboardKey.backspace) {
-      return session.deleteSelectedGuide();
+      return session.removeLastPolygonCorner() || session.deleteSelectedGuide();
     }
     if (key == LogicalKeyboardKey.escape) {
-      if (!session.deselectGuide()) session.setDrawingLines(false);
+      if (!session.discardPolygon() && !session.deselectGuide()) {
+        session.setDrawingLines(false);
+      }
       return true;
     }
     return false;

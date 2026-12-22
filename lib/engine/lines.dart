@@ -168,7 +168,7 @@ int? lineAt(List<BoardLine> lines, Offset screen, Rect crop, Rect picture) {
   int? found;
   var best = kLineReach;
   for (var i = 0; i < lines.length; i++) {
-    final d = _distanceToSegment(
+    final d = distanceToSegment(
       screen,
       lineToScreen(lines[i].a, crop, picture),
       lineToScreen(lines[i].b, crop, picture),
@@ -181,7 +181,8 @@ int? lineAt(List<BoardLine> lines, Offset screen, Rect crop, Rect picture) {
   return found;
 }
 
-double _distanceToSegment(Offset p, Offset a, Offset b) {
+/// How far [p] is from the nearest point of the line from [a] to [b].
+double distanceToSegment(Offset p, Offset a, Offset b) {
   final ab = b - a;
   final length2 = ab.dx * ab.dx + ab.dy * ab.dy;
   if (length2 == 0) return (p - a).distance;

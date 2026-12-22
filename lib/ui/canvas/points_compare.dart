@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../engine/boxes.dart';
 import '../../engine/landmarks.dart';
 import '../../engine/lines.dart';
+import '../../engine/polygons.dart';
 import '../../engine/value_painter.dart' show boardLinePaint;
 import '../../state/canvas_session.dart';
 import '../../theme.dart';
@@ -78,6 +79,7 @@ class PointsCompare extends StatelessWidget {
           guides: (
             lines: session.settings.lines,
             boxes: session.settings.boxes,
+            polygons: session.settings.polygons,
             crop: crop,
           ),
           selected: session.selectedPoint,
@@ -339,9 +341,13 @@ class _NameChipsState extends State<_NameChips> {
   }
 }
 
-/// The lines and boxes drawn on the picture, and the crop of it they show
-/// over.
-typedef _Guides = ({List<BoardLine> lines, List<BoardBox> boxes, Rect crop});
+/// The guides drawn on the picture, and the crop of it they show over.
+typedef _Guides = ({
+  List<BoardLine> lines,
+  List<BoardBox> boxes,
+  List<BoardPolygon> polygons,
+  Rect crop,
+});
 
 /// One of the two images, zoomable, with its points over it. Everything
 /// below is in pixels of [image].
@@ -609,7 +615,12 @@ class _PanePainter extends CustomPainter {
     );
     final u = 1 / zoom;
 
-    if (guides case (:final lines, :final boxes, :final crop)) {
+    if (guides case (
+      :final lines,
+      :final boxes,
+      :final polygons,
+      :final crop,
+    )) {
       // Laid out at the size they show on screen and scaled back, so the
       // lines and their ticks keep their weight as the pane is zoomed.
       final picture = Rect.fromLTRB(
@@ -622,6 +633,14 @@ class _PanePainter extends CustomPainter {
       canvas.scale(u);
       paintLines(canvas, lines, crop, picture, picture, paint: boardLinePaint);
       paintBoxes(canvas, boxes, crop, picture, picture, paint: boardLinePaint);
+      paintPolygons(
+        canvas,
+        polygons,
+        crop,
+        picture,
+        picture,
+        paint: boardLinePaint,
+      );
       canvas.restore();
     }
 

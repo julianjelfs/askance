@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyEvent, LogicalKeyboardKey;
@@ -14,6 +15,7 @@ import '../../engine/crop.dart';
 import '../../engine/engine.dart';
 import '../../engine/families.dart';
 import '../../engine/lines.dart';
+import '../../engine/polygons.dart';
 import '../../engine/sketch.dart';
 import '../../engine/value_painter.dart';
 import '../../state/canvas_session.dart';
@@ -116,7 +118,7 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
     if ((key == LogicalKeyboardKey.shiftLeft ||
             key == LogicalKeyboardKey.shiftRight) &&
         _editing &&
-        _draft != null) {
+        (_draft != null || widget.session.draftPolygon.isNotEmpty)) {
       setState(() {});
     }
     return false;
@@ -156,9 +158,17 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
   /// The line being moved whole, as it was when taken hold of.
   ({int line, BoardLine start})? _movingLine;
 
+  /// The polygon corner being dragged. [_grabOffset] keeps it under the
+  /// pointer where it was taken.
+  ({int polygon, int corner})? _draggingCorner;
+
+  /// The polygon being moved by a side, as it was when taken hold of.
+  ({int polygon, BoardPolygon start})? _movingPolygon;
+
   /// A new guide being dragged out, on screen: where the drag began and
   /// where the pointer is now, held inside the picture. Where the far end
-  /// lands is [_draftEnd], which snaps with shift.
+  /// lands is [_draftEnd], which snaps with shift. For a polygon it is only
+  /// the next corner, placed where the pointer lets go.
   ({GuideShape shape, Offset anchor, Offset pointer})? _draft;
 
   /// The mouse over the picture while guides are being drawn, for the
@@ -232,6 +242,8 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
     _resizing = null;
     _moving = null;
     _movingLine = null;
+    _draggingCorner = null;
+    _movingPolygon = null;
     _draft = null;
     if (_aligning) {
       setState(() => _sketchStart = widget.session.settings.sketch);
@@ -244,6 +256,18 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
     if (_editing && details.pointerCount == 1 && !_size.isEmpty) {
       final session = widget.session;
       final crop = session.settings.crop;
+      // Part way round a polygon, everything places its next corner: it may
+      // well belong on top of a guide already there.
+      if (session.draftPolygon.isNotEmpty) {
+        setState(
+          () => _draft = (
+            shape: GuideShape.polygon,
+            anchor: _downAt,
+            pointer: _clampToArea(_downAt),
+          ),
+        );
+        return;
+      }
       final found = lineEndAt(session.settings.lines, _downAt, crop, _picture);
       if (found != null) {
         _draggingEnd = found;
@@ -266,6 +290,19 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
         session.selectBox(corner.box);
         return;
       }
+      final polygons = session.settings.polygons;
+      if (polygonCornerAt(polygons, _downAt, crop, _picture) case final at?) {
+        _draggingCorner = at;
+        _grabOffset =
+            lineToScreen(
+              polygons[at.polygon].corners[at.corner],
+              crop,
+              _picture,
+            ) -
+            _downAt;
+        session.selectPolygon(at.polygon);
+        return;
+      }
       final lines = session.settings.lines;
       if (lineAt(lines, _downAt, crop, _picture) case final index?) {
         _movingLine = (line: index, start: lines[index]);
@@ -277,7 +314,14 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
         session.selectBox(index);
         return;
       }
+      if (polygonEdgeAt(polygons, _downAt, crop, _picture) case final index?) {
+        _movingPolygon = (polygon: index, start: polygons[index]);
+        session.selectPolygon(index);
+        return;
+      }
       if (_area.contains(_downAt)) {
+        // A drag draws a polygon's first side.
+        if (session.guideShape == GuideShape.polygon) _placeCorner(_downAt);
         setState(
           () => _draft = (
             shape: session.guideShape,
@@ -295,7 +339,50 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
       switch (draft.shape) {
         GuideShape.line => _lineEnd(draft.anchor, draft.pointer),
         GuideShape.box => _boxCorner(draft.anchor, draft.pointer),
+        GuideShape.polygon => _nextCorner(draft.pointer),
       };
+
+  /// The corners placed so far of the polygon being drawn, on screen.
+  List<Offset> get _draftCorners => polygonToScreen(
+    BoardPolygon(widget.session.draftPolygon),
+    widget.session.settings.crop,
+    _picture,
+  );
+
+  /// Whether the pointer at [at] is on the first corner of the polygon being
+  /// drawn, with enough of them placed to close it.
+  bool _closes(Offset at) {
+    final corners = _draftCorners;
+    return corners.length >= BoardPolygon.minCorners &&
+        (at - corners.first).distance <= kLineReach;
+  }
+
+  /// Where the next corner of the polygon being drawn goes for the pointer
+  /// at [at]: on the first to close it, and otherwise turned with shift like
+  /// the end of a line.
+  Offset _nextCorner(Offset at) {
+    final corners = _draftCorners;
+    if (corners.isEmpty) return at;
+    return _closes(at) ? corners.first : _lineEnd(corners.last, at);
+  }
+
+  /// Places the next corner for the pointer at [at], or closes the polygon.
+  void _placeCorner(Offset at) {
+    final session = widget.session;
+    if (_closes(at)) {
+      session.closePolygon();
+      return;
+    }
+    final next = _nextCorner(at);
+    // The second click of a double click, or a slip, is not another corner.
+    if (_draftCorners.lastOrNull case final last?
+        when (next - last).distance < kMinGuideDrag) {
+      return;
+    }
+    session.addPolygonCorner(
+      screenToLine(next, session.settings.crop, _picture),
+    );
+  }
 
   void _onScaleEnd(ScaleEndDetails details) {
     if (_sketchStart != null) setState(() => _sketchStart = null);
@@ -316,12 +403,16 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
           if (r.width >= kMinGuideDrag && r.height >= kMinGuideDrag) {
             session.addBox(BoardBox.spanning(a, b));
           }
+        case GuideShape.polygon:
+          _placeCorner(draft.pointer);
       }
     }
     if (_draggingEnd == null &&
         _resizing == null &&
         _moving == null &&
         _movingLine == null &&
+        _draggingCorner == null &&
+        _movingPolygon == null &&
         _draft == null) {
       return;
     }
@@ -330,6 +421,8 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
       _resizing = null;
       _moving = null;
       _movingLine = null;
+      _draggingCorner = null;
+      _movingPolygon = null;
       _draft = null;
     });
   }
@@ -423,6 +516,28 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
       session.setLine(moving.line, moving.start.movedBy(by));
       return;
     }
+    if (_draggingCorner case final dragging?) {
+      session.setPolygon(
+        dragging.polygon,
+        session.settings.polygons[dragging.polygon].withCorner(
+          dragging.corner,
+          screenToLine(
+            _clampToArea(details.localFocalPoint + _grabOffset),
+            session.settings.crop,
+            _picture,
+          ),
+        ),
+      );
+      return;
+    }
+    if (_movingPolygon case final moving?) {
+      final crop = session.settings.crop;
+      final by =
+          screenToLine(details.localFocalPoint, crop, _picture) -
+          screenToLine(_downAt, crop, _picture);
+      session.setPolygon(moving.polygon, moving.start.movedBy(by));
+      return;
+    }
     if (_draggingEnd case final dragging?) {
       final clamped = _clampToArea(details.localFocalPoint + _grabOffset);
       final crop = session.settings.crop;
@@ -507,10 +622,15 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
 
   /// A click while drawing guides. Acts at once, with no wait for a second
   /// click: drawing takes the double click's zoom, and the scroll wheel
-  /// still zooms. Guides are drawn by dragging, so a click only selects the
-  /// line or box under it, or lets go of the selection.
+  /// still zooms. Lines and boxes are drawn by dragging, so a click only
+  /// selects the guide under it, or lets go of the selection. A polygon is
+  /// drawn by clicking its corners.
   void _onGuideClick(Offset position) {
     final session = widget.session;
+    if (session.draftPolygon.isNotEmpty) {
+      if (_area.contains(position)) _placeCorner(position);
+      return;
+    }
     final crop = session.settings.crop;
     final picture = _picture;
     final lines = session.settings.lines;
@@ -529,7 +649,20 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
       session.selectBox(box == session.selectedBox ? null : box);
       return;
     }
+    final polygons = session.settings.polygons;
+    final polygon =
+        polygonCornerAt(polygons, position, crop, picture)?.polygon ??
+        polygonEdgeAt(polygons, position, crop, picture);
+    if (polygon != null) {
+      session.selectPolygon(
+        polygon == session.selectedPolygon ? null : polygon,
+      );
+      return;
+    }
     session.deselectGuide();
+    if (session.guideShape == GuideShape.polygon && _area.contains(position)) {
+      _placeCorner(position);
+    }
   }
 
   MouseCursor get _cursor {
@@ -539,7 +672,14 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
           : SystemMouseCursors.grab;
     }
     if (!_editing) return MouseCursor.defer;
-    if (_draggingEnd != null || _moving != null || _movingLine != null) {
+    if (widget.session.draftPolygon.isNotEmpty) {
+      return SystemMouseCursors.precise;
+    }
+    if (_draggingEnd != null ||
+        _moving != null ||
+        _movingLine != null ||
+        _draggingCorner != null ||
+        _movingPolygon != null) {
       return SystemMouseCursors.grabbing;
     }
     if (_resizing != null || _draft != null) return SystemMouseCursors.precise;
@@ -557,8 +697,13 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
           ? SystemMouseCursors.resizeUpLeftDownRight
           : SystemMouseCursors.resizeUpRightDownLeft;
     }
+    final polygons = session.settings.polygons;
+    if (polygonCornerAt(polygons, hover, crop, _picture) != null) {
+      return SystemMouseCursors.grab;
+    }
     if (lineAt(lines, hover, crop, _picture) != null ||
-        boxEdgeAt(boxes, hover, crop, _picture) != null) {
+        boxEdgeAt(boxes, hover, crop, _picture) != null ||
+        polygonEdgeAt(polygons, hover, crop, _picture) != null) {
       return SystemMouseCursors.move;
     }
     return SystemMouseCursors.precise;
@@ -779,6 +924,7 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
                             peeking: session.peeking,
                             disposer: _disposer,
                             drawGrid: widget.drawGrid,
+                            hidePicture: session.pictureHidden,
                             isolatedBand: session.isolatedBand,
                             outline: true,
                           ),
@@ -804,9 +950,11 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
                       ),
                     // Over the drawing, so the drawing's shadow shape can be
                     // held against the picture's. A peek is at the
-                    // photograph alone, so it lifts this off too.
+                    // photograph alone, so it lifts this off too. It is part
+                    // of the picture, so it hides with it.
                     if (session.settings.shadowBands != null &&
-                        !session.peeking)
+                        !session.peeking &&
+                        !session.pictureHidden)
                       ListenableBuilder(
                         listenable: session.blur,
                         builder: (context, _) => switch (session.blur.image) {
@@ -856,6 +1004,7 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
                         painter: _LineEditPainter(
                           lines: session.settings.lines,
                           boxes: session.settings.boxes,
+                          polygons: session.settings.polygons,
                           crop: session.settings.crop,
                           picture: _picture,
                           visible: _area,
@@ -863,6 +1012,12 @@ class _CanvasSurfaceState extends State<CanvasSurface> {
                           flipped: session.flipped,
                           selected: session.selectedLine,
                           selectedBox: session.selectedBox,
+                          selectedPolygon: session.selectedPolygon,
+                          draftCorners: _draftCorners,
+                          nextCorner: switch (_draft?.pointer ?? _hover) {
+                            final at? => _nextCorner(_clampToArea(at)),
+                            null => null,
+                          },
                           draftLine: switch (_draft) {
                             final d? when d.shape == GuideShape.line => (
                               d.anchor,
@@ -985,6 +1140,7 @@ class _LineEditPainter extends CustomPainter {
   _LineEditPainter({
     required this.lines,
     required this.boxes,
+    required this.polygons,
     required this.crop,
     required this.picture,
     required this.visible,
@@ -992,6 +1148,9 @@ class _LineEditPainter extends CustomPainter {
     required this.flipped,
     required this.selected,
     required this.selectedBox,
+    required this.selectedPolygon,
+    required this.draftCorners,
+    required this.nextCorner,
     required this.draftLine,
     required this.draftBox,
   });
@@ -1005,6 +1164,13 @@ class _LineEditPainter extends CustomPainter {
   final bool flipped;
   final int? selected;
   final int? selectedBox;
+  final List<BoardPolygon> polygons;
+  final int? selectedPolygon;
+
+  /// The corners placed so far of the polygon being drawn, on screen, and
+  /// where the pointer would put the next: on the first, to close it.
+  final List<Offset> draftCorners;
+  final Offset? nextCorner;
 
   /// The line being dragged out, on screen, from where the drag began.
   final (Offset, Offset)? draftLine;
@@ -1043,6 +1209,18 @@ class _LineEditPainter extends CustomPainter {
           ..color = AskanceColors.accent
           ..strokeWidth = 5
           ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    if (selectedPolygon case final index? when index < polygons.length) {
+      canvas.drawPath(
+        Path()
+          ..addPolygon(polygonToScreen(polygons[index], crop, picture), true),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeJoin = StrokeJoin.round
+          ..color = AskanceColors.accent
+          ..strokeWidth = 5,
       );
     }
 
@@ -1095,6 +1273,40 @@ class _LineEditPainter extends CustomPainter {
     for (var i = 0; i < boxes.length; i++) {
       for (final corner in boxes[i].corners) {
         handle(lineToScreen(corner, crop, picture), filled: i == selectedBox);
+      }
+    }
+
+    for (var i = 0; i < polygons.length; i++) {
+      for (final corner in polygonToScreen(polygons[i], crop, picture)) {
+        handle(corner, filled: i == selectedPolygon);
+      }
+    }
+
+    if (draftCorners.isNotEmpty) {
+      final side = Paint()
+        ..color = AskanceColors.accent
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round;
+      canvas.drawPath(
+        Path()..addPolygon(draftCorners, false),
+        side..style = PaintingStyle.stroke,
+      );
+      if (nextCorner case final next?) {
+        canvas.drawLine(
+          draftCorners.last,
+          next,
+          Paint()
+            ..color = AskanceColors.accent.withValues(alpha: 0.6)
+            ..strokeWidth = 2
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+      for (final corner in draftCorners) {
+        handle(corner, filled: true);
+      }
+      // Ringed when a click there would close it.
+      if (nextCorner == draftCorners.first) {
+        canvas.drawCircle(draftCorners.first, _handleRadius * 2, ring);
       }
     }
 
@@ -1193,6 +1405,10 @@ class _LineEditPainter extends CustomPainter {
       old.flipped != flipped ||
       old.selected != selected ||
       old.selectedBox != selectedBox ||
+      old.polygons != polygons ||
+      old.selectedPolygon != selectedPolygon ||
+      !listEquals(old.draftCorners, draftCorners) ||
+      old.nextCorner != nextCorner ||
       old.draftLine != draftLine ||
       old.draftBox != draftBox;
 }

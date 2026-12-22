@@ -10,6 +10,7 @@ import 'crop.dart';
 import 'deferred_disposer.dart';
 import 'engine.dart';
 import 'lines.dart';
+import 'polygons.dart';
 import 'value_scale.dart';
 
 /// Paints the study: the quantised value map, the untouched photograph, or
@@ -31,6 +32,7 @@ class ValuePainter extends CustomPainter {
     required this.peeking,
     required this.disposer,
     required this.drawGrid,
+    this.hidePicture = false,
     this.isolatedBand,
     this.outline = false,
     super.repaint,
@@ -66,6 +68,11 @@ class ValuePainter extends CustomPainter {
   final DeferredDisposer disposer;
   final bool drawGrid;
 
+  /// Blank paper where the picture would be, under the grid and the guides.
+  /// A way of looking, like [peeking], which shows the picture again while
+  /// it lasts.
+  final bool hidePicture;
+
   /// When set, only this band (darkest first) keeps its colour. A way of
   /// looking, like [peeking]: never part of a study, never exported.
   final int? isolatedBand;
@@ -100,7 +107,9 @@ class ValuePainter extends CustomPainter {
     // Nothing is painted outside the picture: each surface supplies its own
     // ground behind this, and they differ — ink on the canvas, the lighter
     // surface on the desktop stage and on a shelf card.
-    if (showPhoto) {
+    if (hidePicture && !peeking) {
+      canvas.drawRect(area, Paint()..color = AskanceColors.paper);
+    } else if (showPhoto) {
       // A peek from PHOTO compares the adjusted photograph with the
       // untouched one; from anywhere else it is PHOTO's view.
       if (settings.mode == ViewMode.photo && peeking) {
@@ -156,6 +165,14 @@ class ValuePainter extends CustomPainter {
       paintBoxes(
         canvas,
         settings.boxes,
+        settings.crop,
+        dest,
+        area,
+        paint: boardLinePaint,
+      );
+      paintPolygons(
+        canvas,
+        settings.polygons,
         settings.crop,
         dest,
         area,
@@ -298,6 +315,7 @@ class ValuePainter extends CustomPainter {
         old.peeking != peeking ||
         old.source != source ||
         old.drawGrid != drawGrid ||
+        old.hidePicture != hidePicture ||
         old.isolatedBand != isolatedBand ||
         old.outline != outline ||
         old.devicePixelRatio != devicePixelRatio;

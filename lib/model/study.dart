@@ -8,6 +8,7 @@ import '../engine/engine.dart';
 import '../engine/families.dart';
 import '../engine/landmarks.dart' show Landmark, kMaxLandmarks;
 import '../engine/lines.dart';
+import '../engine/polygons.dart';
 import '../engine/random_ramp.dart';
 import '../engine/regions.dart';
 import '../engine/sketch.dart';
@@ -61,6 +62,7 @@ class StudySettings {
     this.tone = const PhotoTone(),
     this.lines = const [],
     this.boxes = const [],
+    this.polygons = const [],
     this.landmarks = const [],
     this.sketch,
     this.shadowSteps,
@@ -157,6 +159,10 @@ class StudySettings {
   /// Boxes drawn round things on the picture to read their proportions by.
   /// Part of the board, like [lines], and shown and exported with them.
   final List<BoardBox> boxes;
+
+  /// Closed outlines drawn round things on the picture, to copy as one
+  /// simple shape. Part of the board, like [lines].
+  final List<BoardPolygon> polygons;
 
   /// Points picked on the picture to check the drawing's proportions by,
   /// placed on the whole photograph like [lines]. The drawing's half of
@@ -272,6 +278,7 @@ class StudySettings {
     PhotoTone? tone,
     List<BoardLine>? lines,
     List<BoardBox>? boxes,
+    List<BoardPolygon>? polygons,
     List<Landmark>? landmarks,
     SketchOverlay? sketch,
     bool removeSketch = false,
@@ -300,6 +307,7 @@ class StudySettings {
     tone: tone ?? this.tone,
     lines: lines ?? this.lines,
     boxes: boxes ?? this.boxes,
+    polygons: polygons ?? this.polygons,
     landmarks: landmarks ?? this.landmarks,
     sketch: removeSketch ? null : sketch ?? this.sketch,
     shadowSteps: removeFamilies ? null : shadowSteps ?? this.shadowSteps,
@@ -330,6 +338,7 @@ class StudySettings {
     'tone': tone.toJson(),
     'lines': [for (final line in lines) line.toJson()],
     if (boxes.isNotEmpty) 'boxes': [for (final box in boxes) box.toJson()],
+    if (polygons.isNotEmpty) 'polygons': [for (final p in polygons) p.toJson()],
     if (landmarks.isNotEmpty)
       'landmarks': [for (final p in landmarks) p.toJson()],
     if (sketch case final sketch?) 'sketch': sketch.toJson(),
@@ -398,6 +407,11 @@ class StudySettings {
       if (json['boxes'] case final List<Object?> boxes)
         for (final box in boxes) ?BoardBox.fromJson(box),
     ],
+    // A damaged polygon costs that polygon.
+    polygons: [
+      if (json['polygons'] case final List<Object?> polygons)
+        for (final p in polygons) ?BoardPolygon.fromJson(p),
+    ],
     // A damaged point costs that point.
     landmarks: [
       if (json['landmarks'] case final List<Object?> points)
@@ -437,6 +451,7 @@ class StudySettings {
       other.tone == tone &&
       listEquals(other.lines, lines) &&
       listEquals(other.boxes, boxes) &&
+      listEquals(other.polygons, polygons) &&
       listEquals(other.landmarks, landmarks) &&
       other.sketch == sketch &&
       other.shadowSteps == shadowSteps &&
@@ -472,6 +487,7 @@ class StudySettings {
       familyGap,
       Object.hashAll(landmarks),
       Object.hashAll(boxes),
+      Object.hashAll(polygons),
     ),
   );
 }

@@ -13,15 +13,17 @@ import '../engine/landmarks.dart';
 import '../engine/blur_pass.dart';
 import '../engine/boxes.dart';
 import '../engine/lines.dart';
+import '../engine/polygons.dart';
 import '../engine/sketch.dart';
 import '../engine/value_scale.dart';
 import '../model/study.dart';
 
 /// What a click or drag on empty picture draws while guides are being
-/// drawn. Either way, the guides already there can be taken hold of.
+/// drawn. Whichever it is, the guides already there can be taken hold of.
 enum GuideShape {
   line('Line'),
-  box('Box');
+  box('Box'),
+  polygon('Polygon');
 
   const GuideShape(this.label);
   final String label;
@@ -132,16 +134,35 @@ class CanvasSession extends ChangeNotifier {
   /// depict. View state like
   /// [peeking]: a study never records it, and exports are never flipped.
   bool flipped = false;
+
+  /// Whether the picture is asked to be hidden, leaving its guides on blank
+  /// paper. View state like [peeking]. Read [pictureHidden] for whether it
+  /// is: without guides there would be nothing left to look at.
+  bool _hidePicture = false;
+
+  bool get hasGuides =>
+      settings.lines.isNotEmpty ||
+      settings.boxes.isNotEmpty ||
+      settings.polygons.isNotEmpty;
+
+  /// Whether only the guides show, so they can be copied as one simple
+  /// shape before the detail inside it.
+  bool get pictureHidden => _hidePicture && hasGuides;
   bool chromeVisible = true;
   CanvasTool? openTool;
 
-  /// Whether a drag on the picture draws guides, lines or boxes, rather
+  /// Whether the pointer on the picture draws guides, a [GuideShape], rather
   /// than doing what it usually does. View state like [peeking], and with
-  /// it [selectedLine] or [selectedBox], the one a delete would remove. At
-  /// most one of the two is selected.
+  /// it [selectedLine], [selectedBox] or [selectedPolygon], the one a delete
+  /// would remove. At most one of them is selected.
   bool drawingLines = false;
   int? selectedLine;
   int? selectedBox;
+  int? selectedPolygon;
+
+  /// The corners placed so far of a polygon not yet closed, on the
+  /// photograph. Not in the study until it is.
+  List<Offset> draftPolygon = const [];
 
   /// Which guide a drag on empty picture draws. Kept while the
   /// session lasts, so coming back to draw more boxes starts on boxes.
@@ -221,6 +242,7 @@ class CanvasSession extends ChangeNotifier {
     isolatedBand = null;
     _stopProbing();
     flipped = false;
+    _hidePicture = false;
     _stopDrawingLines();
     _dropSketchImage();
     openTool = null;
@@ -242,6 +264,7 @@ class CanvasSession extends ChangeNotifier {
     isolatedBand = null;
     _stopProbing();
     flipped = false;
+    _hidePicture = false;
     _stopDrawingLines();
     _dropSketchImage();
     imageBytes = null;
@@ -269,6 +292,7 @@ class CanvasSession extends ChangeNotifier {
     isolatedBand = null;
     _stopProbing();
     flipped = false;
+    _hidePicture = false;
     _stopDrawingLines();
     _dropSketchImage();
     openTool = null;
@@ -297,9 +321,10 @@ class CanvasSession extends ChangeNotifier {
     settings = incoming.copyWith(removeSketch: true);
     view = incoming.view;
     isolatedBand = null;
+    _hidePicture = false;
     _stopProbing();
-    selectedLine = null;
-    selectedBox = null;
+    draftPolygon = const [];
+    _deselect();
     notifyListeners();
   }
 
@@ -610,6 +635,7 @@ class CanvasSession extends ChangeNotifier {
       markingPoints = false;
       _stopProbing();
     } else {
+      _finishDraft();
       _stopDrawingLines();
     }
     notifyListeners();
@@ -617,12 +643,28 @@ class CanvasSession extends ChangeNotifier {
 
   void _stopDrawingLines() {
     drawingLines = false;
+    draftPolygon = const [];
+    _deselect();
+  }
+
+  void _deselect() {
     selectedLine = null;
     selectedBox = null;
+    selectedPolygon = null;
+  }
+
+  /// Hides the picture behind its guides, or brings it back. The dropper
+  /// reads the picture, so the two never go together.
+  void setPictureHidden(bool value) {
+    if (value == pictureHidden || (value && !hasGuides)) return;
+    _hidePicture = value;
+    if (value) _stopProbing();
+    notifyListeners();
   }
 
   void setGuideShape(GuideShape shape) {
     if (shape == guideShape) return;
+    _finishDraft();
     guideShape = shape;
     notifyListeners();
   }
@@ -631,8 +673,8 @@ class CanvasSession extends ChangeNotifier {
   /// once.
   void addLine(BoardLine line) {
     settings = settings.copyWith(lines: [...settings.lines, line]);
+    _deselect();
     selectedLine = settings.lines.length - 1;
-    selectedBox = null;
     _persistSoon();
     notifyListeners();
   }
@@ -659,19 +701,17 @@ class CanvasSession extends ChangeNotifier {
   }
 
   void selectLine(int? index) {
-    if (index == selectedLine && (index == null || selectedBox == null)) {
-      return;
-    }
+    if (index == selectedLine) return;
+    if (index != null) _deselect();
     selectedLine = index;
-    if (index != null) selectedBox = null;
     notifyListeners();
   }
 
   /// Adds [box] and selects it, so its proportions can be compared at once.
   void addBox(BoardBox box) {
     settings = settings.copyWith(boxes: [...settings.boxes, box]);
+    _deselect();
     selectedBox = settings.boxes.length - 1;
-    selectedLine = null;
     _persistSoon();
     notifyListeners();
   }
@@ -687,45 +727,118 @@ class CanvasSession extends ChangeNotifier {
   }
 
   void selectBox(int? index) {
-    if (index == selectedBox && (index == null || selectedLine == null)) {
-      return;
-    }
+    if (index == selectedBox) return;
+    if (index != null) _deselect();
     selectedBox = index;
-    if (index != null) selectedLine = null;
     notifyListeners();
   }
 
-  /// Lets go of the selected line or box. Returns whether there was one.
-  bool deselectGuide() {
-    if (selectedLine == null && selectedBox == null) return false;
-    selectedLine = null;
-    selectedBox = null;
+  /// Places the next corner of the polygon being drawn.
+  void addPolygonCorner(Offset point) {
+    _deselect();
+    draftPolygon = [...draftPolygon, point];
+    notifyListeners();
+  }
+
+  /// Takes back the last corner placed. Returns whether there was one.
+  bool removeLastPolygonCorner() {
+    if (draftPolygon.isEmpty) return false;
+    draftPolygon = draftPolygon.sublist(0, draftPolygon.length - 1);
     notifyListeners();
     return true;
   }
 
-  /// Removes the selected line or box. Returns whether there was one.
+  /// Gives up the polygon being drawn. Returns whether there was one.
+  bool discardPolygon() {
+    if (draftPolygon.isEmpty) return false;
+    draftPolygon = const [];
+    notifyListeners();
+    return true;
+  }
+
+  /// Closes the polygon being drawn, adds it to the study and selects it.
+  void closePolygon() {
+    if (draftPolygon.length < BoardPolygon.minCorners) return;
+    _finishDraft();
+    notifyListeners();
+  }
+
+  /// Keeps the polygon being drawn if it encloses anything, and otherwise
+  /// lets it go: finishing with Done should not cost the corners placed.
+  void _finishDraft() {
+    if (draftPolygon.length >= BoardPolygon.minCorners) {
+      settings = settings.copyWith(
+        polygons: [...settings.polygons, BoardPolygon(draftPolygon)],
+      );
+      _deselect();
+      selectedPolygon = settings.polygons.length - 1;
+      _persistSoon();
+    }
+    draftPolygon = const [];
+  }
+
+  /// Puts polygon [index] at [polygon]: a corner moved, or moved whole.
+  void setPolygon(int index, BoardPolygon polygon) {
+    if (settings.polygons[index] == polygon) return;
+    settings = settings.copyWith(
+      polygons: [...settings.polygons]..[index] = polygon,
+    );
+    _persistSoon();
+    notifyListeners();
+  }
+
+  void selectPolygon(int? index) {
+    if (index == selectedPolygon) return;
+    if (index != null) _deselect();
+    selectedPolygon = index;
+    notifyListeners();
+  }
+
+  /// Lets go of the selected guide. Returns whether there was one.
+  bool deselectGuide() {
+    if (selectedLine == null &&
+        selectedBox == null &&
+        selectedPolygon == null) {
+      return false;
+    }
+    _deselect();
+    notifyListeners();
+    return true;
+  }
+
+  /// Removes the selected guide. Returns whether there was one.
   bool deleteSelectedGuide() {
     if (selectedLine case final index?) {
       settings = settings.copyWith(lines: [...settings.lines]..removeAt(index));
     } else if (selectedBox case final index?) {
       settings = settings.copyWith(boxes: [...settings.boxes]..removeAt(index));
+    } else if (selectedPolygon case final index?) {
+      settings = settings.copyWith(
+        polygons: [...settings.polygons]..removeAt(index),
+      );
     } else {
       return false;
     }
-    selectedLine = null;
-    selectedBox = null;
+    // With the last one gone the picture is back, and stays back when the
+    // next is drawn.
+    if (!hasGuides) _hidePicture = false;
+    _deselect();
     _persistSoon();
     notifyListeners();
     return true;
   }
 
-  /// Removes every line and box.
+  /// Removes every guide, and the polygon being drawn.
   void clearGuides() {
-    if (settings.lines.isEmpty && settings.boxes.isEmpty) return;
-    settings = settings.copyWith(lines: const [], boxes: const []);
-    selectedLine = null;
-    selectedBox = null;
+    if (!hasGuides && draftPolygon.isEmpty) return;
+    settings = settings.copyWith(
+      lines: const [],
+      boxes: const [],
+      polygons: const [],
+    );
+    draftPolygon = const [];
+    _hidePicture = false;
+    _deselect();
     _persistSoon();
     notifyListeners();
   }
@@ -1089,6 +1202,7 @@ class CanvasSession extends ChangeNotifier {
     if (value == probing) return;
     if (value) {
       probing = true;
+      _hidePicture = false;
       _stopDrawingLines();
       aligningSketch = false;
       markingPoints = false;
