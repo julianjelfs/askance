@@ -1,12 +1,13 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
-import 'dart:ui';
 
+import 'package:askance/engine/boxes.dart';
 import 'package:askance/engine/landmarks.dart';
 import 'package:askance/engine/sketch.dart';
 import 'package:askance/state/canvas_session.dart';
 import 'package:askance/ui/canvas/points_compare.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<ui.Image> _image(int width, int height) async {
@@ -245,5 +246,57 @@ void main() {
     const landscape = Size(900, 600);
     expect(sideBySide(const Size(1100, 800), portrait, portrait), isTrue);
     expect(sideBySide(const Size(1100, 800), landscape, landscape), isFalse);
+  });
+
+  testWidgets('a box drawn on the picture shows on the picture beside the '
+      'sketch, and a tap on its corner marks that corner', (tester) async {
+    final session = (await tester.runAsync(_session))!;
+    addTearDown(session.dispose);
+    const box = Rect.fromLTRB(0.3, 0.4, 0.6, 0.7);
+    session.settings = session.settings.copyWith(
+      crop: const Rect.fromLTRB(0.2, 0.2, 0.8, 0.8),
+      boxes: [const BoardBox(box)],
+    );
+    session.setMarkingPoints(true);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: PointsCompare(session: session),
+      ),
+    );
+
+    Finder pane(String name) => find.descendant(
+      of: find.byKey(ValueKey(name)),
+      matching: find.byType(CustomPaint),
+    );
+    // The crop, 60 by 84, contained in the pane; the box is a sixth of the
+    // way across it and a third of the way down, half of it each way.
+    final room = tester.getSize(pane('picture'));
+    final k = math.min(room.width / 60, room.height / 84);
+    final shown = Rect.fromCenter(
+      center: room.center(Offset.zero),
+      width: 60 * k,
+      height: 84 * k,
+    );
+    final drawn = Rect.fromLTWH(
+      shown.left + shown.width / 6,
+      shown.top + shown.height / 3,
+      shown.width / 2,
+      shown.height / 2,
+    );
+    expect(
+      pane('picture'),
+      paints..something((method, args) {
+        if (method != #drawRect) return false;
+        final r = args[0] as Rect;
+        return (r.topLeft - drawn.topLeft).distance < 0.01 &&
+            (r.bottomRight - drawn.bottomRight).distance < 0.01;
+      }),
+    );
+    expect(pane('sketch'), isNot(paints..rect()));
+
+    await tester.tapAt(tester.getTopLeft(pane('picture')) + drawn.topLeft);
+    final at = session.settings.landmarks.single.at;
+    expect((at - box.topLeft).distance, lessThan(1e-3));
   });
 }

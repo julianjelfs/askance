@@ -3,7 +3,10 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
+import '../../engine/boxes.dart';
 import '../../engine/landmarks.dart';
+import '../../engine/lines.dart';
+import '../../engine/value_painter.dart' show boardLinePaint;
 import '../../state/canvas_session.dart';
 import '../../theme.dart';
 import '../widgets/controls.dart';
@@ -72,6 +75,11 @@ class PointsCompare extends StatelessWidget {
               ),
           },
           labels: labels,
+          guides: (
+            lines: session.settings.lines,
+            boxes: session.settings.boxes,
+            crop: crop,
+          ),
           selected: session.selectedPoint,
           onSelect: session.selectPoint,
           waiting: session.nextMark,
@@ -331,6 +339,10 @@ class _NameChipsState extends State<_NameChips> {
   }
 }
 
+/// The lines and boxes drawn on the picture, and the crop of it they show
+/// over.
+typedef _Guides = ({List<BoardLine> lines, List<BoardBox> boxes, Rect crop});
+
 /// One of the two images, zoomable, with its points over it. Everything
 /// below is in pixels of [image].
 class _Pane extends StatefulWidget {
@@ -347,6 +359,7 @@ class _Pane extends StatefulWidget {
     required this.onTap,
     required this.onDrag,
     this.waiting,
+    this.guides,
     this.arrows = const {},
   });
 
@@ -364,6 +377,10 @@ class _Pane extends StatefulWidget {
 
   /// The point waiting for its partner in the other pane, ringed.
   final int? waiting;
+
+  /// The guides ruled over the image, under its points. A box round the
+  /// subject, drawn on the paper too, gives corners to match exactly.
+  final _Guides? guides;
 
   /// Points drawn as rings, the drawing's, rather than dots.
   final bool ring;
@@ -475,6 +492,7 @@ class _PaneState extends State<_Pane> {
                                       e.key: _toLocal(e.value, shown),
                                   },
                                   waiting: widget.waiting,
+                                  guides: widget.guides,
                                   labels: widget.labels,
                                   selected: widget.selected,
                                   ring: widget.ring,
@@ -561,6 +579,7 @@ class _PanePainter extends CustomPainter {
     required this.points,
     required this.arrows,
     required this.waiting,
+    required this.guides,
     required this.labels,
     required this.selected,
     required this.ring,
@@ -576,6 +595,7 @@ class _PanePainter extends CustomPainter {
   final Map<int, Offset> points;
   final Map<int, Offset> arrows;
   final int? waiting;
+  final _Guides? guides;
   final bool ring;
   final double zoom;
 
@@ -588,6 +608,22 @@ class _PanePainter extends CustomPainter {
       Paint()..filterQuality = FilterQuality.medium,
     );
     final u = 1 / zoom;
+
+    if (guides case (:final lines, :final boxes, :final crop)) {
+      // Laid out at the size they show on screen and scaled back, so the
+      // lines and their ticks keep their weight as the pane is zoomed.
+      final picture = Rect.fromLTRB(
+        shown.left * zoom,
+        shown.top * zoom,
+        shown.right * zoom,
+        shown.bottom * zoom,
+      );
+      canvas.save();
+      canvas.scale(u);
+      paintLines(canvas, lines, crop, picture, picture, paint: boardLinePaint);
+      paintBoxes(canvas, boxes, crop, picture, picture, paint: boardLinePaint);
+      canvas.restore();
+    }
 
     for (final MapEntry(key: i, value: to) in arrows.entries) {
       if (points[i] case final from?) paintPointArrow(canvas, from, to, u);
