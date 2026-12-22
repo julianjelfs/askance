@@ -7,10 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../engine/blur_pass.dart';
 import '../../engine/deferred_disposer.dart';
 import '../../engine/engine.dart';
+import '../../engine/lines.dart';
 import '../../engine/value_painter.dart';
 import '../../model/study.dart';
 import '../../state/providers.dart';
 import '../../theme.dart';
+import '../canvas/points_compare.dart';
 
 /// The photograph the tour runs on, which the empty shelf also offers as a
 /// study to try.
@@ -126,6 +128,76 @@ class _OnboardingBackdropState extends ConsumerState<OnboardingBackdrop> {
       },
     );
   }
+}
+
+/// The landmarks in [settings], placed where [OnboardingBackdrop] draws the
+/// photograph. Its own layer so it can lie over the scrim: under it, the
+/// marks are too dim to make out.
+class OnboardingLandmarks extends ConsumerWidget {
+  const OnboardingLandmarks({super.key, required this.settings});
+
+  final StudySettings settings;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final image = ref.watch(onboardingImageProvider).valueOrNull;
+    if (image == null) return const SizedBox.expand();
+    final source = Size(image.width.toDouble(), image.height.toDouble());
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = constraints.biggest;
+        return CustomPaint(
+          size: Size.infinite,
+          painter: _LandmarksPainter(
+            settings: settings,
+            picture: coveringView(
+              const ViewTransform(),
+              source,
+              size,
+            ).destination(source, size),
+            scale: DesignScale.of(context),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The landmarks as the sketch check shows them: a ring where each was
+/// drawn, and an arrow to where it belongs for any that is out. The drawing
+/// is taken to lie exactly over the photograph.
+class _LandmarksPainter extends CustomPainter {
+  _LandmarksPainter({
+    required this.settings,
+    required this.picture,
+    required this.scale,
+  });
+
+  final StudySettings settings;
+
+  /// Where the whole photograph is drawn.
+  final Rect picture;
+  final double scale;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final marks = settings.sketch?.marks ?? const <Offset?>[];
+    for (final (i, landmark) in settings.landmarks.indexed) {
+      final mark = i < marks.length ? marks[i] : null;
+      if (mark == null) continue;
+      final drawn = lineToScreen(mark, settings.crop, picture);
+      if (mark != landmark.at) {
+        final belongs = lineToScreen(landmark.at, settings.crop, picture);
+        paintPointArrow(canvas, drawn, belongs, scale);
+      }
+      paintPointRing(canvas, drawn, scale);
+      paintPointLabel(canvas, drawn, landmark.name ?? '${i + 1}', scale);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LandmarksPainter old) =>
+      old.settings != settings || old.picture != picture || old.scale != scale;
 }
 
 /// Darkens the backdrop into the ink ground the copy needs to sit on.

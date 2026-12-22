@@ -5,7 +5,7 @@
     "display": "standalone",
     "background_color": "#f3f1ec",
     "theme_color": "#f3f1ec",
-    "description": "Flattens a photograph into a handful of values, so you can see the shapes light actually makes.",
+    "description": "Checks your sketch against the reference photograph, and flattens the photograph into a handful of values.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

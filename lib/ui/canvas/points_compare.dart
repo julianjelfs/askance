@@ -589,26 +589,8 @@ class _PanePainter extends CustomPainter {
     );
     final u = 1 / zoom;
 
-    final arrow = Paint()
-      ..strokeWidth = 2 * u
-      ..strokeCap = StrokeCap.round
-      ..color = AskanceColors.accent;
     for (final MapEntry(key: i, value: to) in arrows.entries) {
-      final from = points[i];
-      if (from == null) continue;
-      canvas.drawLine(from, to, arrow);
-      final back = from - to;
-      if (back.distance == 0) continue;
-      final d = back / back.distance * 8 * u;
-      for (final turn in [0.5, -0.5]) {
-        final c = math.cos(turn);
-        final s = math.sin(turn);
-        canvas.drawLine(
-          to,
-          to + Offset(d.dx * c - d.dy * s, d.dx * s + d.dy * c),
-          arrow,
-        );
-      }
+      if (points[i] case final from?) paintPointArrow(canvas, from, to, u);
     }
 
     for (final MapEntry(key: i, value: at) in points.entries) {
@@ -623,65 +605,96 @@ class _PanePainter extends CustomPainter {
         );
       }
       if (ring) {
-        canvas.drawCircle(
-          at,
-          6 * u,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 4 * u
-            ..color = AskanceColors.paper,
-        );
-        canvas.drawCircle(
-          at,
-          6 * u,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2 * u
-            ..color = AskanceColors.graphite,
-        );
+        paintPointRing(canvas, at, u);
       } else {
         canvas.drawCircle(at, 6 * u, Paint()..color = AskanceColors.paper);
         canvas.drawCircle(at, 4.5 * u, Paint()..color = AskanceColors.accent);
       }
-      _number(canvas, at, labels[i] ?? '${i + 1}', u, on: i == selected);
+      paintPointLabel(
+        canvas,
+        at,
+        labels[i] ?? '${i + 1}',
+        u,
+        on: i == selected,
+      );
     }
-  }
-
-  void _number(
-    Canvas canvas,
-    Offset at,
-    String text,
-    double u, {
-    bool on = false,
-  }) {
-    final painter = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: AskanceText.number(
-          11,
-          color: on ? AskanceColors.paper : AskanceColors.graphite,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    canvas.save();
-    canvas.translate(at.dx, at.dy);
-    canvas.scale(u);
-    final tab = Rect.fromLTWH(
-      8,
-      -10 - painter.height - 4,
-      painter.width + 8,
-      painter.height + 4,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(tab, const Radius.circular(AskanceRadius.small)),
-      Paint()..color = on ? AskanceColors.accent : AskanceColors.paper,
-    );
-    painter.paint(canvas, tab.topLeft + const Offset(4, 2));
-    canvas.restore();
-    painter.dispose();
   }
 
   @override
   bool shouldRepaint(_PanePainter old) => true;
+}
+
+/// The way from a drawn point to where it belongs, at [u] times its usual
+/// size. Shared with the tour, so it shows the marks the check really makes.
+void paintPointArrow(Canvas canvas, Offset from, Offset to, double u) {
+  final arrow = Paint()
+    ..strokeWidth = 2 * u
+    ..strokeCap = StrokeCap.round
+    ..color = AskanceColors.accent;
+  canvas.drawLine(from, to, arrow);
+  final back = from - to;
+  if (back.distance == 0) return;
+  final d = back / back.distance * 8 * u;
+  for (final turn in [0.5, -0.5]) {
+    final c = math.cos(turn);
+    final s = math.sin(turn);
+    canvas.drawLine(
+      to,
+      to + Offset(d.dx * c - d.dy * s, d.dx * s + d.dy * c),
+      arrow,
+    );
+  }
+}
+
+/// A point on the drawing.
+void paintPointRing(Canvas canvas, Offset at, double u) {
+  for (final (width, color) in [
+    (4.0, AskanceColors.paper),
+    (2.0, AskanceColors.graphite),
+  ]) {
+    canvas.drawCircle(
+      at,
+      6 * u,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width * u
+        ..color = color,
+    );
+  }
+}
+
+/// A point's name or number, on a tab beside it.
+void paintPointLabel(
+  Canvas canvas,
+  Offset at,
+  String text,
+  double u, {
+  bool on = false,
+}) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: AskanceText.number(
+        11,
+        color: on ? AskanceColors.paper : AskanceColors.graphite,
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  canvas.save();
+  canvas.translate(at.dx, at.dy);
+  canvas.scale(u);
+  final tab = Rect.fromLTWH(
+    8,
+    -10 - painter.height - 4,
+    painter.width + 8,
+    painter.height + 4,
+  );
+  canvas.drawRRect(
+    RRect.fromRectAndRadius(tab, const Radius.circular(AskanceRadius.small)),
+    Paint()..color = on ? AskanceColors.accent : AskanceColors.paper,
+  );
+  painter.paint(canvas, tab.topLeft + const Offset(4, 2));
+  canvas.restore();
+  painter.dispose();
 }

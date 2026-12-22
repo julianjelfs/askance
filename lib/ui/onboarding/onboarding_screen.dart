@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../engine/engine.dart';
+import '../../engine/landmarks.dart';
+import '../../engine/sketch.dart';
 import '../../engine/value_scale.dart';
 import '../../model/study.dart';
 import '../../state/providers.dart';
@@ -12,8 +14,8 @@ import 'onboarding_backdrop.dart';
 /// Bottom-anchored: content sits at the bottom of the screen, not centred.
 ///
 /// Each panel is drawn over the engine doing the thing that panel describes —
-/// the value map, then the edges, then the grid — so the tour is the app
-/// running rather than a picture of it.
+/// the sketch check, then the value map, the edges and the grid — so the tour
+/// is the app running rather than a picture of it.
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key, this.onDone});
 
@@ -47,6 +49,37 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   bool _awaitingBelow = false;
 
   static const _panels = <_Panel>[
+    (
+      title: 'Draw first. Then check.',
+      body:
+          'Put the photograph away and draw. Then bring your sketch back in '
+          'and mark the same few landmarks on both. Askance lines the two up '
+          'and tells you which are out, and by how much.',
+      cta: 'Next',
+      settings: StudySettings(
+        mode: ViewMode.photo,
+        detail: 1,
+        landmarks: [
+          Landmark(Offset(0.328, 0.403), 'Left eye'),
+          Landmark(Offset(0.489, 0.404), 'Right eye'),
+          Landmark(Offset(0.350, 0.290), 'Hairline'),
+          Landmark(Offset(0.556, 0.146), 'Top of head'),
+        ],
+        // No drawing is shown, only where its points fell once lined up:
+        // two in place, two out.
+        sketch: SketchOverlay(
+          imageKey: '',
+          center: Offset(0.5, 0.5),
+          width: 1,
+          marks: [
+            Offset(0.328, 0.403),
+            Offset(0.560, 0.372),
+            Offset(0.350, 0.290),
+            Offset(0.500, 0.095),
+          ],
+        ),
+      ),
+    ),
     (
       title: 'Value before colour.',
       body:
@@ -186,6 +219,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 ),
               ),
             const OnboardingScrim(),
+            for (final (i, p) in _panels.indexed)
+              if (p.settings.landmarks.isNotEmpty)
+                IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: i == _step ? 1 : 0,
+                    duration: _fade,
+                    curve: AskanceMotion.slide,
+                    child: OnboardingLandmarks(settings: p.settings),
+                  ),
+                ),
             SafeArea(
               child: LayoutBuilder(
                 builder: (context, viewport) => Align(

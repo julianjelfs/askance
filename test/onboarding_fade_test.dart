@@ -31,8 +31,8 @@ class _Fake implements StudyRepository {
 }
 
 void main() {
-  const first = 'Value before colour.';
-  const second = 'Look askance.';
+  const first = 'Draw first. Then check.';
+  const second = 'Value before colour.';
 
   /// How much of [title] is actually being shown, following every Opacity
   /// above it.
