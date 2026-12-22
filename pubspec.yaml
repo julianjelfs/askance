@@ -55,6 +55,9 @@ flutter:
     # Onboarding shows the engine working on a real photograph rather than
     # describing it. Filipp Romanovski, via Unsplash.
     - assets/onboarding-portrait.jpg
+    # A drawing of it, for the panel on checking a sketch. Straightened from a
+    # photograph of the page by tool/generate_tour_sketch.dart.
+    - assets/onboarding-sketch.jpg
 
   fonts:
     - family: Bricolage

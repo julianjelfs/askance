@@ -35,6 +35,39 @@ typedef _Panel = ({
   StudySettings settings,
 });
 
+/// The first panel's study: a real drawing of the portrait, with the points
+/// its maker marked on both.
+const kTourCheck = StudySettings(
+  mode: ViewMode.photo,
+  detail: 1,
+  landmarks: [
+    Landmark(Offset(0.4635, 0.2712), 'Hairline'),
+    Landmark(Offset(0.3297, 0.4027), 'Right eye'),
+    Landmark(Offset(0.4899, 0.4052), 'Left eye'),
+    Landmark(Offset(0.3455, 0.4748), 'Nose'),
+    Landmark(Offset(0.3901, 0.6134), 'Chin'),
+    Landmark(Offset(0.7485, 0.4052), 'Left ear'),
+    Landmark(Offset(0.4529, 0.7389), 'Pit of neck'),
+  ],
+  // Placed by its landmarks, as a drawing is in the app; only the marks
+  // and the opacity count here.
+  sketch: SketchOverlay(
+    imageKey: kSampleSketch,
+    center: Offset(0.5, 0.5),
+    width: 1,
+    opacity: 0.6,
+    marks: [
+      Offset(0.4804, 0.2621),
+      Offset(0.3488, 0.4052),
+      Offset(0.5053, 0.4032),
+      Offset(0.3701, 0.4662),
+      Offset(0.4043, 0.6089),
+      Offset(0.7317, 0.3952),
+      Offset(0.4562, 0.7208),
+    ],
+  ),
+);
+
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   int _step = 0;
 
@@ -52,33 +85,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     (
       title: 'Draw first. Then check.',
       body:
-          'Put the photograph away and draw. Then bring your sketch back in '
-          'and mark the same few landmarks on both. Askance lines the two up '
+          'Draw from the photograph by eye. Then bring your sketch in and '
+          'mark the same few landmarks on both. Askance lines the two up '
           'and tells you which are out, and by how much.',
       cta: 'Next',
-      settings: StudySettings(
-        mode: ViewMode.photo,
-        detail: 1,
-        landmarks: [
-          Landmark(Offset(0.328, 0.403), 'Left eye'),
-          Landmark(Offset(0.489, 0.404), 'Right eye'),
-          Landmark(Offset(0.350, 0.290), 'Hairline'),
-          Landmark(Offset(0.556, 0.146), 'Top of head'),
-        ],
-        // No drawing is shown, only where its points fell once lined up:
-        // two in place, two out.
-        sketch: SketchOverlay(
-          imageKey: '',
-          center: Offset(0.5, 0.5),
-          width: 1,
-          marks: [
-            Offset(0.328, 0.403),
-            Offset(0.560, 0.372),
-            Offset(0.350, 0.290),
-            Offset(0.500, 0.095),
-          ],
-        ),
-      ),
+      settings: kTourCheck,
     ),
     (
       title: 'Value before colour.',
@@ -218,7 +229,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   },
                 ),
               ),
-            const OnboardingScrim(),
+            OnboardingScrim(light: panel.settings.sketch != null),
             for (final (i, p) in _panels.indexed)
               if (p.settings.landmarks.isNotEmpty)
                 IgnorePointer(

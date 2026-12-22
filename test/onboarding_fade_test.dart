@@ -1,9 +1,11 @@
 import 'dart:typed_data';
 
 import 'package:askance/data/study_repository.dart';
+import 'package:askance/engine/landmarks.dart';
 import 'package:askance/model/study.dart';
 import 'package:askance/state/providers.dart';
 import 'package:askance/theme.dart';
+import 'package:askance/ui/onboarding/onboarding_backdrop.dart';
 import 'package:askance/ui/onboarding/onboarding_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -79,5 +81,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(visibility(tester, first), 0);
     expect(visibility(tester, second), 1);
+  });
+
+  // The panel promises to show what is out, and the eye it relies on is only
+  // just past the tolerance.
+  test('the tour drawing has a landmark that is out', () {
+    final fit = tourFit(
+      kTourCheck,
+      const Size(900, 1350),
+      const Size(956, 1350),
+    )!;
+    expect(
+      [
+        for (var i = 0; i < fit.names.length; i++)
+          if (fit.error(i).distance >= kPointTolerance) fit.names[i],
+      ],
+      ['Right eye'],
+    );
   });
 }
